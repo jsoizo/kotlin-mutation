@@ -1,0 +1,124 @@
+package io.github.jsoizo.mutation
+
+import org.gradle.api.GradleException
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.tasks.testing.AbstractTestTask
+import org.gradle.api.tasks.testing.Test
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
+import java.io.File
+
+class MutationPlugin : Plugin<Project> {
+    private val supported = listOf("jvm", "macosArm64")
+
+    override fun apply(project: Project) {
+        project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
+            when (project.findProperty("mutation.worker")) {
+                project.path -> project.afterEvaluate { configureWorker(project) }
+                null -> project.tasks.register("testMutant") { task ->
+                    task.group = "verification"
+                    task.description = "Test Kotlin boundary mutations on supported KMP targets."
+                    task.notCompatibleWithConfigurationCache("Starts separate Gradle test builds")
+                    task.doLast { runMutations(project) }
+                }
+            }
+        }
+    }
+
+    private fun configureWorker(project: Project) {
+        val target = project.property("mutation.target") as String
+        require(target in supported) { "Unsupported target: $target" }
+        val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
+        project.layout.buildDirectory.set(work)
+        val tools = work.resolve("tools/$target")
+        val prepare = project.tasks.register("prepareMutationTools") { task ->
+            task.inputs.property("target", target)
+            task.outputs.dir(tools)
+            task.doLast {
+                extract("compiler.jar", tools.resolve("compiler.jar"))
+                extract("common.kt", tools.resolve("shared/Select.kt"))
+                extract("$target.kt", tools.resolve("platform/Env.kt"))
+            }
+        }
+        val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
+        val compilation = kotlin.targets.getByName(target).compilations.getByName("main")
+        kotlin.sourceSets.getByName("commonMain").kotlin.srcDir(tools.resolve("shared"))
+        compilation.defaultSourceSet.kotlin.srcDir(tools.resolve("platform"))
+        val manifest = work.resolve("mutation/$target.json")
+        val compiler = tools.resolve("compiler.jar")
+        compilation.compileTaskProvider.configure { task ->
+            task.dependsOn(prepare)
+            task.inputs.file(compiler)
+            task.outputs.file(manifest)
+            task.compilerOptions.freeCompilerArgs.addAll(
+                "-Xplugin=${compiler.absolutePath}", "-P", "plugin:sculpin:manifest=${manifest.absolutePath}",
+                "-P", "plugin:sculpin:sourceRoot=${project.projectDir.absolutePath}",
+                "-P", "plugin:sculpin:toolsRoot=${tools.absolutePath}",
+            )
+        }
+        project.tasks.named("${target}Test", AbstractTestTask::class.java).configure { task ->
+            task.reports.junitXml.required.set(true)
+            task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
+            task.ignoreFailures = false
+            val environment = listOf("KOTLIN_MUTATION_ID", "KOTLIN_MUTATION_HITS").associateWith {
+                project.providers.environmentVariable(it).get()
+            }
+            task.inputs.properties(environment)
+            when (task) {
+                is Test -> task.environment(environment)
+                is KotlinNativeTest -> environment.forEach { (key, value) -> task.environment(key, value) }
+                else -> throw GradleException("Unsupported test task: ${task.path}")
+            }
+        }
+    }
+
+    private fun extract(name: String, destination: File) {
+        destination.parentFile.mkdirs()
+        val resource = checkNotNull(javaClass.getResourceAsStream("/sculpin/$name"))
+        resource.use { input -> destination.outputStream().use { input.copyTo(it) } }
+    }
+
+    private fun runMutations(project: Project) {
+        val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
+        val macArm = System.getProperty("os.name") == "Mac OS X" && System.getProperty("os.arch") == "aarch64"
+        val available = supported.filter { it in kotlin.targets.names && (it == "jvm" || macArm) }
+        val selection = project.providers.gradleProperty("mutation.targets").orNull
+        val targets = selection?.split(',')?.map(String::trim)?.distinct() ?: available
+        require(targets.isNotEmpty() && available.containsAll(targets)) {
+            "Select configured targets from $available with -Pmutation.targets"
+        }
+        val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").getOrElse("180").toInt()
+        require(timeout > 0) { "mutation.timeoutSeconds must be positive" }
+        val output = project.layout.buildDirectory.dir("mutation").get().asFile
+        val gradle = checkNotNull(project.gradle.gradleHomeDir).resolve("bin/gradle")
+        val command = buildList {
+            addAll(listOf(gradle.absolutePath, "-p", project.rootDir.absolutePath))
+            addAll(listOf("--project-cache-dir", output.resolve("cache").absolutePath))
+            addAll(listOf("--no-build-cache", "--no-configuration-cache", "-Pkotlin.incremental=false"))
+            val start = project.gradle.startParameter
+            start.projectProperties.filterKeys { !it.startsWith("mutation.") && it != "kotlin.incremental" }
+                .forEach { (key, value) -> add("-P$key=$value") }
+            start.systemPropertiesArgs.forEach { (key, value) -> add("-D$key=$value") }
+            add("-Pmutation.worker=${project.path}")
+            if (project.gradle.startParameter.isOffline) add("--offline")
+        }
+        val runner = MutationRunner()
+        val results = targets.associateWith { target ->
+            val task = project.absoluteProjectPath("${target}Test")
+            val result = runner.runTarget(
+                target, output.resolve("work"), output, command + "-Pmutation.target=$target", task, timeout
+            )
+            project.logger.lifecycle("$target baseline: ${result.baseline.status}")
+            result.mutants.forEach {
+                project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
+            }
+            result
+        }
+        MutationReport.write(output, project.projectDir, results)
+        project.logger.lifecycle("Mutation report: ${output.resolve("report.html").toURI()}")
+        if (results.values.any { it.failed }) {
+            throw GradleException("Mutation testing failed. See $output/report.json")
+        }
+    }
+}

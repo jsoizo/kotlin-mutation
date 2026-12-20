@@ -1,0 +1,21 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package sculpin
+
+import kotlinx.cinterop.toKString
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.getenv
+import kotlin.native.concurrent.ThreadLocal
+
+internal actual fun environment(name: String): String = requireNotNull(getenv(name)).toKString()
+
+@ThreadLocal
+private val recorded = mutableSetOf<Int>()
+
+internal actual fun recordHit(id: Int) {
+    if (recorded.add(id)) {
+        val marker = checkNotNull(fopen("$hitDirectory/$id", "w"))
+        check(fclose(marker) == 0)
+    }
+}
