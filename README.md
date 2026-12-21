@@ -16,7 +16,15 @@ In [the macOS test](sample/src/macosArm64Test/kotlin/CarryOnTest.kt), change the
 
 ## Use the plugin in your project
 
-This preview is available from source. Use Kotlin Multiplatform 2.5.0 and Gradle 9.9.4. The supported target names are `jvm` and `macosArm64`.
+This preview is available from source. Use one plugin version for all supported Kotlin versions. The plugin automatically selects the compiler plugin for your Kotlin Gradle plugin's major and minor version. Prereleases and unsupported minor versions fail before the tests run.
+
+| Kotlin | Tested versions | Gradle |
+| --- | --- | --- |
+| 2.3 | 2.3.10, 2.3.21 | 9.9.4, 9.3.0 respectively |
+| 2.4 | 2.4.10, 2.4.21 | 9.9.4 |
+| 2.5 | 2.5.0 | 9.9.4 |
+
+The supported target names are `jvm` and `macosArm64`. Other patches in these Kotlin release lines use the same compiler plugin as the tested versions. To try a specific patch, run `./gradlew testMutant -Psample.kotlinVersion=2.4.10` in this repository.
 
 1. In this repository, run `./gradlew publishToMavenLocal`.
 2. Add `mavenLocal()` to the plugin repositories in your project's `settings.gradle.kts`.
@@ -54,6 +62,6 @@ This preview is available from source. Use Kotlin Multiplatform 2.5.0 and Gradle
 
 The task fails on a broken baseline, error or timeout. Surviving mutations do not fail the build. Increase the per-run timeout with `-Pmutation.timeoutSeconds=300` if a cold build needs more than 180 seconds.
 
-The preview covers simple comparisons of non-null `Int` parameters with other parameters or integer literals. The preview uses the standard Gradle test tasks on Unix hosts. Run one mutation session at a time per checkout.
+The preview covers simple comparisons between non-null `Int` parameters, local variables and integer literals, with at least one parameter or local variable. The preview uses the standard Gradle test tasks on Unix hosts. Run one mutation session at a time per checkout.
 
 [MIT License](LICENSE)

@@ -59,12 +59,12 @@ tasks.jar { from("LICENSE") { into("META-INF") } }
 java.withSourcesJar()
 tasks.test { useJUnitPlatform() }
 
-val compilerJar = configurations.create("compilerJar") {
+val compilerJars = configurations.create("compilerJars") {
     isTransitive = false
     isCanBeConsumed = false
 }
-dependencies { add(compilerJar.name, project(":compiler", "runtimeElements")) }
-tasks.processResources { from(compilerJar) { into("sculpin") } }
+dependencies { add(compilerJars.name, project(":compiler", "compilerPlugins")) }
+tasks.processResources { from(compilerJars) { into("sculpin") } }
 
 tasks.register<Exec>("testMutant") {
     group = "verification"
@@ -72,7 +72,7 @@ tasks.register<Exec>("testMutant") {
     dependsOn("publishAllPublicationsToSampleRepository")
     commandLine(gradle.gradleHomeDir!!.resolve("bin/gradle"), "-p", "sample", "testMutant")
     if (gradle.startParameter.isOffline) args("--offline")
-    listOf("mutation.targets", "mutation.timeoutSeconds").forEach { key ->
+    listOf("mutation.targets", "mutation.timeoutSeconds", "sample.kotlinVersion").forEach { key ->
         providers.gradleProperty(key).orNull?.let { args("-P$key=$it") }
     }
 }

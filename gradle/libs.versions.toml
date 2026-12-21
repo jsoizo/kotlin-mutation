@@ -1,5 +1,7 @@
 [versions]
 kotlin = "2.5.0"
+kotlin23 = "2.3.21"
+kotlin24 = "2.4.21"
 junit = "6.1.3"
 mutation = "0.1.0-SNAPSHOT"
 

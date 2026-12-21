@@ -6,8 +6,20 @@ import org.gradle.api.Project
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
+
+internal fun compilerResource(version: String): String {
+    val line = version.substringBeforeLast('.')
+    val resource = "compiler-$line.jar"
+    if (!Regex("""\d+\.\d+\.\d+""").matches(version) ||
+        MutationPlugin::class.java.getResource("/sculpin/$resource") == null
+    ) {
+        throw GradleException("Unsupported Kotlin version $version. Use a stable Kotlin version listed in the README.")
+    }
+    return resource
+}
 
 class MutationPlugin : Plugin<Project> {
     private val supported = listOf("jvm", "macosArm64")
@@ -27,6 +39,7 @@ class MutationPlugin : Plugin<Project> {
     }
 
     private fun configureWorker(project: Project) {
+        val compilerJar = compilerResource(project.getKotlinPluginVersion())
         val target = project.property("mutation.target") as String
         require(target in supported) { "Unsupported target: $target" }
         val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
@@ -34,9 +47,10 @@ class MutationPlugin : Plugin<Project> {
         val tools = work.resolve("tools/$target")
         val prepare = project.tasks.register("prepareMutationTools") { task ->
             task.inputs.property("target", target)
+            task.inputs.property("compilerJar", compilerJar)
             task.outputs.dir(tools)
             task.doLast {
-                extract("compiler.jar", tools.resolve("compiler.jar"))
+                extract(compilerJar, tools.resolve("compiler.jar"))
                 extract("common.kt", tools.resolve("shared/Select.kt"))
                 extract("$target.kt", tools.resolve("platform/Env.kt"))
             }
@@ -80,6 +94,8 @@ class MutationPlugin : Plugin<Project> {
     }
 
     private fun runMutations(project: Project) {
+        val version = project.getKotlinPluginVersion()
+        project.logger.lifecycle("Kotlin $version: using ${compilerResource(version)}")
         val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
         val macArm = System.getProperty("os.name") == "Mac OS X" && System.getProperty("os.arch") == "aarch64"
         val available = supported.filter { it in kotlin.targets.names && (it == "jvm" || macArm) }

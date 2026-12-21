@@ -1,6 +1,7 @@
 package sample
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -23,5 +24,10 @@ class Boundary {
     @Test
     fun latencyAtThresholdIsNotFast() {
         assertFalse(isFastConnection(100))
+    }
+
+    @Test
+    fun countsAvailableSeatsWithinTheList() {
+        assertEquals(1, countAvailableSeats(listOf(true, false)))
     }
 }

@@ -10,21 +10,22 @@ import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irInt
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrValueParameter
+import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
-import org.jetbrains.kotlin.ir.symbols.IrValueParameterSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.util.deepCopyWithSymbols
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
-import org.jetbrains.kotlin.name.CallableId
+import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.name.FqName
-import org.jetbrains.kotlin.name.Name
 
 private val integerLiteral = Regex("""-?\s*(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*)""")
 
@@ -42,7 +43,16 @@ internal class BoundaryMutation(
         val less = builtIns.lessFunByOperandType.getValue(builtIns.intClass)
         val lessOrEqual = builtIns.lessOrEqualFunByOperandType.getValue(builtIns.intClass)
         val mutationIds = linkedMapOf<Location, Int>()
-        val selector = CallableId(FqName("sculpin"), Name.identifier("select"))
+        val select by lazy {
+            val name = FqName("sculpin.select")
+            moduleFragment.files.asSequence()
+                .flatMap { it.declarations }
+                .filterIsInstance<IrSimpleFunction>()
+                .singleOrNull { function ->
+                    function.fqNameWhenAvailable == name && function.returnType == builtIns.booleanType &&
+                        function.parameters.singleOrNull()?.type == builtIns.intType
+                }?.symbol ?: error("Sculpin requires a top-level sculpin.select(Int): Boolean")
+        }
 
         val files = moduleFragment.files.mapNotNull { file ->
             val source = File(file.fileEntry.name).canonicalFile
@@ -70,10 +80,10 @@ internal class BoundaryMutation(
                 if (symbol != less || origin != IrStatementOrigin.LT || startOffset < 0) return false
                 val lhs = arguments[0] ?: return false
                 val rhs = arguments[1] ?: return false
-                return if (lhs.isIntParameter(builtIns.intType)) {
-                    rhs.isIntParameter(builtIns.intType) || rhs.isIntLiteral()
+                return if (lhs.isIntValueRead(builtIns.intType)) {
+                    rhs.isIntValueRead(builtIns.intType) || rhs.isIntLiteral()
                 } else {
-                    rhs.isIntParameter(builtIns.intType) && lhs.isIntLiteral()
+                    rhs.isIntValueRead(builtIns.intType) && lhs.isIntLiteral()
                 }
             }
 
@@ -97,12 +107,6 @@ internal class BoundaryMutation(
                 val location = Location(path, position.line + 1, position.column + 1)
                 mutationIds.getOrPut(location) { mutationIds.size + 1 }
             }
-            val select = pluginContext.finderForSource(file).findFunctions(selector).singleOrNull { function ->
-                function.owner.returnType == builtIns.booleanType &&
-                    function.owner.parameters.singleOrNull()?.let {
-                        it.kind == IrParameterKind.Regular && it.type == builtIns.intType
-                    } == true
-            } ?: error("Sculpin requires a top-level sculpin.select(Int): Boolean")
 
             file.transformChildren(object : IrElementTransformerVoid() {
                 override fun visitCall(expression: IrCall): IrExpression {
@@ -130,9 +134,15 @@ internal class BoundaryMutation(
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrExpression.isIntParameter(intType: IrType): Boolean {
-    val parameter = (this as? IrGetValue)?.symbol as? IrValueParameterSymbol ?: return false
-    return parameter.owner.kind == IrParameterKind.Regular && type == intType && parameter.owner.type == intType
+private fun IrExpression.isIntValueRead(intType: IrType): Boolean {
+    if (this !is IrGetValue || type != intType) return false
+    val declaration = symbol.owner
+    if (declaration.type != intType) return false
+    return when (declaration) {
+        is IrValueParameter -> declaration.kind == IrParameterKind.Regular
+        is IrVariable -> declaration.origin.name == "DEFINED"
+        else -> false
+    }
 }
 
 private data class Location(val file: String, val line: Int, val column: Int) {
