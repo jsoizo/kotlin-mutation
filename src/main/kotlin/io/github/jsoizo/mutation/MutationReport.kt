@@ -64,12 +64,11 @@ span {font-size:12px;font-weight:650;padding:5px 9px;border-radius:5px;backgroun
 .ERROR,.TIMEOUT {background:#fee2e2;color:#991b1b}
 </style>
 <h1>Kotlin mutation report</h1>
-<p>Boundary mutation · <code style="display:inline">Int &lt; Int</code> becomes ≤</p>
+<p>Boundary mutation · <code style="display:inline">&lt;</code> replaced with <code style="display:inline">&lt;=</code> on <code style="display:inline">Int</code> comparisons</p>
 <p>$baselines</p>
 <main><table><thead><tr><th>Source</th>$headings</tr></thead>
 <tbody>$body</tbody></table></main>
-<p>Survived means the tests passed with the change. No coverage means the baseline never reached it.
-Absent means the target manifest has no matching entry.</p></html>
+<p><code style="display:inline">SURVIVED</code>: all tests passed with the mutation. <code style="display:inline">NO_COVERAGE</code>: the baseline run never executed this comparison. <code style="display:inline">ABSENT</code>: no matching entry in this target's manifest.</p></html>
 """
     }
 

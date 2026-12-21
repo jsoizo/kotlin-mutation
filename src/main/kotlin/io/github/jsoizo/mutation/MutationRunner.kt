@@ -62,7 +62,7 @@ internal class MutationRunner {
         run.outcome.status == Status.FAILED -> run.outcome.copy(status = Status.ERROR, reason = "baseline tests failed")
         run.outcome.status != Status.PASSED -> run.outcome
         !sites.mapTo(mutableSetOf()) { it.id }.containsAll(run.hits) ->
-            run.outcome.copy(status = Status.ERROR, reason = "baseline hit ids absent from manifest")
+            run.outcome.copy(status = Status.ERROR, reason = "baseline recorded hit IDs absent from manifest")
         else -> run.outcome
     }
 
@@ -180,7 +180,7 @@ internal class MutationRunner {
             var errorCount = 0
             for (testCase in testCases) {
                 require(testCase.hasAttribute("classname") && testCase.hasAttribute("name")) {
-                    "test case identity is missing in ${path.fileName}"
+                    "missing classname or name attribute on testcase in ${path.fileName}"
                 }
                 val tags = testCase.childElements().map { it.tagName }.toSet()
                 val skipped = "skipped" in tags
@@ -193,7 +193,7 @@ internal class MutationRunner {
             }
             val counts = mapOf("tests" to testCases.size, "skipped" to skippedCount, "failures" to failureCount, "errors" to errorCount)
             require(counts.all { (name, count) -> (suite.getAttributeNode(name)?.value ?: "0").toInt() == count }) {
-                "incomplete test suite in ${path.fileName}"
+                "mismatched suite counts in ${path.fileName}"
             }
         }
         require(tests.keys.any { !it.skipped }) { "no tests ran" }

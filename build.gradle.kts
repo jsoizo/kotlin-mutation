@@ -68,7 +68,7 @@ tasks.processResources { from(compilerJars) { into("sculpin") } }
 
 tasks.register<Exec>("testMutant") {
     group = "verification"
-    description = "Install the plugin locally and run the KMP sample."
+    description = "Publish the plugin to build/repo and run the KMP sample."
     dependsOn("publishAllPublicationsToSampleRepository")
     commandLine(gradle.gradleHomeDir!!.resolve("bin/gradle"), "-p", "sample", "testMutant")
     if (gradle.startParameter.isOffline) args("--offline")

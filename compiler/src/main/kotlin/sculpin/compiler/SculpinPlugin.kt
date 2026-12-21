@@ -21,7 +21,7 @@ class SculpinCommandLineProcessor : CommandLineProcessor {
     override val pluginId = SCULPIN_PLUGIN_ID
     override val pluginOptions = listOf(
         CliOption("manifest", "<absolute path>", "Output path for the mutation manifest", required = true),
-        CliOption("sourceRoot", "<absolute path>", "Project directory for mutation source paths", required = true),
+        CliOption("sourceRoot", "<absolute path>", "Project directory used to compute relative source paths", required = true),
         CliOption("toolsRoot", "<absolute path>", "Directory of Sculpin support sources to exclude", required = false),
     )
 

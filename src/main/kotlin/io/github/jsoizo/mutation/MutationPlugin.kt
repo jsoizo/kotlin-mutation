@@ -16,7 +16,7 @@ internal fun compilerResource(version: String): String {
     if (!Regex("""\d+\.\d+\.\d+""").matches(version) ||
         MutationPlugin::class.java.getResource("/sculpin/$resource") == null
     ) {
-        throw GradleException("Unsupported Kotlin version $version. Use a stable Kotlin version listed in the README.")
+        throw GradleException("Unsupported Kotlin version $version. Use a stable release from a supported Kotlin minor version.")
     }
     return resource
 }
@@ -30,7 +30,7 @@ class MutationPlugin : Plugin<Project> {
                 project.path -> project.afterEvaluate { configureWorker(project) }
                 null -> project.tasks.register("testMutant") { task ->
                     task.group = "verification"
-                    task.description = "Test Kotlin boundary mutations on supported KMP targets."
+                    task.description = "Run boundary mutation tests on supported KMP targets."
                     task.notCompatibleWithConfigurationCache("Starts separate Gradle test builds")
                     task.doLast { runMutations(project) }
                 }
@@ -102,7 +102,7 @@ class MutationPlugin : Plugin<Project> {
         val selection = project.providers.gradleProperty("mutation.targets").orNull
         val targets = selection?.split(',')?.map(String::trim)?.distinct() ?: available
         require(targets.isNotEmpty() && available.containsAll(targets)) {
-            "Select configured targets from $available with -Pmutation.targets"
+            "Invalid -Pmutation.targets value. Available targets: $available"
         }
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").getOrElse("180").toInt()
         require(timeout > 0) { "mutation.timeoutSeconds must be positive" }
