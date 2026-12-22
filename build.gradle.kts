@@ -6,7 +6,7 @@ plugins {
     `maven-publish`
 }
 
-group = "io.github.jsoizo"
+group = "com.jsoizo"
 version = libs.versions.mutation.get()
 
 repositories { mavenCentral() }
@@ -21,7 +21,7 @@ gradlePlugin {
     plugins {
         create("kotlinMutation") {
             id = libs.plugins.mutation.get().pluginId
-            implementationClass = "io.github.jsoizo.mutation.MutationPlugin"
+            implementationClass = "com.jsoizo.mutation.MutationPlugin"
             displayName = "Kotlin Multiplatform mutation testing"
             description = "Run boundary mutations against JVM and macOS Arm64 tests."
         }
@@ -66,7 +66,7 @@ val compilerJars = configurations.create("compilerJars") {
     isCanBeConsumed = false
 }
 dependencies { add(compilerJars.name, project(":compiler", "compilerPlugins")) }
-tasks.processResources { from(compilerJars) { into("sculpin") } }
+tasks.processResources { from(compilerJars) { into("com/jsoizo/mutation") } }
 
 tasks.register<Exec>("testMutant") {
     group = "verification"

@@ -1,4 +1,4 @@
-package sculpin.compiler
+package com.jsoizo.mutation.compiler
 
 import java.io.File
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
@@ -44,14 +44,14 @@ internal class BoundaryMutation(
         val lessOrEqual = builtIns.lessOrEqualFunByOperandType.getValue(builtIns.intClass)
         val mutationIds = linkedMapOf<Location, Int>()
         val select by lazy {
-            val name = FqName("sculpin.select")
+            val name = FqName("com.jsoizo.mutation.runtime.select")
             moduleFragment.files.asSequence()
                 .flatMap { it.declarations }
                 .filterIsInstance<IrSimpleFunction>()
                 .singleOrNull { function ->
                     function.fqNameWhenAvailable == name && function.returnType == builtIns.booleanType &&
                         function.parameters.singleOrNull()?.type == builtIns.intType
-                }?.symbol ?: error("Sculpin requires a top-level sculpin.select(Int): Boolean")
+                }?.symbol ?: error("Kotlin Mutation requires a top-level com.jsoizo.mutation.runtime.select(Int): Boolean")
         }
 
         val files = moduleFragment.files.mapNotNull { file ->

@@ -46,7 +46,7 @@ Other patch releases in these lines use the same compiler plugin as the tested v
    ```kotlin
    plugins {
        kotlin("multiplatform") version "2.5.0"
-       id("io.github.jsoizo.kotlin-mutation") version "0.1.0-SNAPSHOT"
+       id("com.jsoizo.kotlin-mutation") version "0.1.0-SNAPSHOT"
    }
    ```
 

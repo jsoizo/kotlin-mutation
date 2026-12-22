@@ -1,4 +1,4 @@
-package io.github.jsoizo.mutation
+package com.jsoizo.mutation
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -144,10 +144,10 @@ internal object RunnerTestProcess {
             """$doctype<testsuite tests="2" failures="${if (failed) 1 else 0}" skipped="1" errors="0">
                 <testcase classname="Boundary" name="$testCase">
                     ${if (failed) "<failure/>" else ""}
-                    <system-out>SCULPIN_HIT 3</system-out>
+                    <system-out>MUTATION_HIT 3</system-out>
                 </testcase>
                 <testcase classname="Boundary" name="skipped"><skipped/></testcase>
-                <system-out>SCULPIN_HIT 3</system-out>
+                <system-out>MUTATION_HIT 3</system-out>
             </testsuite>""",
         )
         exitProcess(if (failed) 1 else 0)

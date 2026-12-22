@@ -1,6 +1,6 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
-package sculpin
+package com.jsoizo.mutation.runtime
 
 import kotlinx.cinterop.toKString
 import platform.posix.fclose

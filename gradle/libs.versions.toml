@@ -17,4 +17,4 @@ junit-launcher = { module = "org.junit.platform:junit-platform-launcher", versio
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
-mutation = { id = "io.github.jsoizo.kotlin-mutation", version.ref = "mutation" }
+mutation = { id = "com.jsoizo.kotlin-mutation", version.ref = "mutation" }
