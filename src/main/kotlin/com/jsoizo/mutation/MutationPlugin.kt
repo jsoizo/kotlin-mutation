@@ -23,7 +23,6 @@ internal fun compilerResource(version: String): String {
 }
 
 internal const val BUILD_TASK = "buildMutationTests"
-internal const val TARGET_PROPERTY = "mutation.target"
 
 internal val supportedTargets = listOf("jvm", "macosArm64")
 
@@ -32,7 +31,7 @@ internal fun externalSourcesFile(work: File, target: String) = work.resolve("mut
 class MutationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
-            when (project.findProperty("mutation.worker")) {
+            when (project.findProperty(WORKER_PROPERTY)) {
                 project.path -> project.afterEvaluate { configureWorker(project) }
                 null -> project.tasks.register("testMutant") { task ->
                     task.group = "verification"
@@ -58,25 +57,20 @@ class MutationPlugin : Plugin<Project> {
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
         require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
-        val gradle = checkNotNull(project.gradle.gradleHomeDir).resolve("bin/gradle")
-        val command = buildList {
-            addAll(listOf(gradle.absolutePath, "-p", project.rootDir.absolutePath))
-            addAll(listOf("--project-cache-dir", output.resolve("cache").absolutePath))
-            addAll(listOf("--no-build-cache", "--no-configuration-cache", "-Pkotlin.incremental=false"))
-            val start = project.gradle.startParameter
-            start.projectProperties.filterKeys { !it.startsWith("mutation.") && it != "kotlin.incremental" }
-                .forEach { (key, value) -> add("-P$key=$value") }
-            start.systemPropertiesArgs.forEach { (key, value) -> add("-D$key=$value") }
-            add("-Pmutation.worker=${project.path}")
-            if (project.gradle.startParameter.isOffline) add("--offline")
-        }
+        val invocation = GradleInvocation(
+            gradleHome = checkNotNull(project.gradle.gradleHomeDir),
+            rootDir = project.rootDir,
+            output = output,
+            workerPath = project.path,
+            start = project.gradle.startParameter,
+        )
         val work = output.resolve("work")
         var failed = false
         val reportTargets = targets.associateWith { target ->
             val externalSources = externalSourcesFile(work, target)
             Files.deleteIfExists(externalSources.toPath())
             val result = MutationRunner(
-                target, work, output, command + "-P$TARGET_PROPERTY=$target",
+                target, work, output, invocation.commandFor(target),
                 project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath("${target}Test"), timeout,
             ).run()
             if (externalSources.isFile) {
