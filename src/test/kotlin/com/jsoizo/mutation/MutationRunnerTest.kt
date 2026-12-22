@@ -268,6 +268,27 @@ class MutationRunnerTest {
         assertEquals(listOf("build", "0"), invocations())
     }
 
+    @Test
+    fun distinguishesUnavailableManifestsFromAnEmptyManifestInTheHtmlReport() {
+        val jvm = runTarget()
+        val cases = listOf(
+            "fail" to """<span class="ERROR">ERROR</span><p>Could not load the mutation manifest because the preparation build failed.""",
+            "emptyManifest" to """<span class="ERROR">ERROR</span><p>Could not load the mutation manifest.""",
+            "noSites" to """<span class="ABSENT">ABSENT</span>""",
+        )
+        for ((build, expected) in cases) {
+            val native = runTarget(build = build, baseline = "noHit")
+            val output = directory.resolve("output")
+            MutationReport.write(output, directory, linkedMapOf("jvm" to jvm, "macosArm64" to native))
+
+            val cells = output.resolve("report.html").readText().substringAfter("<tbody>").substringBefore("</tbody>")
+                .split("</tr>").filter { it.isNotEmpty() }
+                .map { it.substringAfterLast("<td>").substringBefore("</td>") }
+            assertEquals(jvm.mutants.size, cells.size)
+            assertTrue(cells.all { it.startsWith(expected) }, "$build rendered $cells")
+        }
+    }
+
     private fun assertMutantErrors(first: Pair<String, String>, second: Pair<String, String>) {
         val report = runTarget(first = first.first, second = second.first)
 
@@ -337,6 +358,7 @@ internal object RunnerTestProcess {
         manifest.writeText(
             when {
                 behavior == "emptyManifest" -> " \n"
+                behavior == "noSites" -> "[]"
                 behavior.startsWith("missing:") ->
                     records.replaceFirst(Regex(""",\s*"${behavior.substringAfter(':')}":(\d+|"[^"]*")"""), "")
                 else -> records
@@ -347,8 +369,8 @@ internal object RunnerTestProcess {
     private fun test(directory: File, hitDirectory: File, activeId: String, behavior: Set<String>) {
         directory.resolve("invocations.txt").appendText("$activeId\n")
         val hits = when {
-            activeId == "0" -> listOf("1", "2")
             "noHit" in behavior -> emptyList()
+            activeId == "0" -> listOf("1", "2")
             "wrongHit" in behavior -> listOf("3")
             else -> listOf(activeId)
         }
