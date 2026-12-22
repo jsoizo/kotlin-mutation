@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,6 +52,8 @@ jobs:
 
   macos:
     name: macOS Arm64 (Kotlin ${{ matrix.kotlin }}, Gradle ${{ matrix.gradle }})
+    # macOS runners cost far more than Linux, so run this job by hand before a release
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 40
     strategy:
