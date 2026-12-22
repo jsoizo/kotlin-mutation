@@ -5,11 +5,8 @@ import kotlinx.serialization.json.Json
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.tasks.testing.AbstractTestTask
-import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
-import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -25,13 +22,14 @@ internal fun compilerResource(version: String): String {
     return resource
 }
 
-private const val BUILD_TASK = "buildMutationTests"
+internal const val BUILD_TASK = "buildMutationTests"
+internal const val TARGET_PROPERTY = "mutation.target"
 
-private fun externalSourcesFile(work: File, target: String) = work.resolve("mutation/$target-external-sources.json")
+internal val supportedTargets = listOf("jvm", "macosArm64")
+
+internal fun externalSourcesFile(work: File, target: String) = work.resolve("mutation/$target-external-sources.json")
 
 class MutationPlugin : Plugin<Project> {
-    private val supported = listOf("jvm", "macosArm64")
-
     override fun apply(project: Project) {
         project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
             when (project.findProperty("mutation.worker")) {
@@ -46,72 +44,12 @@ class MutationPlugin : Plugin<Project> {
         }
     }
 
-    private fun configureWorker(project: Project) {
-        val compilerJar = compilerResource(project.getKotlinPluginVersion())
-        val target = project.property("mutation.target") as String
-        require(target in supported) { "Unsupported target: $target" }
-        val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
-        project.layout.buildDirectory.set(work)
-        val tools = work.resolve("tools/$target")
-        val prepare = project.tasks.register("prepareMutationTools") { task ->
-            task.inputs.property("target", target)
-            task.inputs.property("compilerJar", compilerJar)
-            task.outputs.dir(tools)
-            task.doLast {
-                extract(compilerJar, tools.resolve("compiler.jar"))
-                extract("common.kt", tools.resolve("shared/Select.kt"))
-                extract("$target.kt", tools.resolve("platform/Env.kt"))
-            }
-        }
-        val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
-        val compilation = kotlin.targets.getByName(target).compilations.getByName("main")
-        kotlin.sourceSets.getByName("commonMain").kotlin.srcDir(tools.resolve("shared"))
-        compilation.defaultSourceSet.kotlin.srcDir(tools.resolve("platform"))
-        val manifest = work.resolve("mutation/$target.json")
-        val compiler = tools.resolve("compiler.jar")
-        compilation.compileTaskProvider.configure { task ->
-            task.dependsOn(prepare)
-            task.inputs.file(compiler)
-            task.outputs.files(manifest, externalSourcesFile(work, target))
-            task.compilerOptions.freeCompilerArgs.addAll(
-                "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.absolutePath}",
-                "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${project.projectDir.absolutePath}",
-                "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
-            )
-        }
-        project.tasks.named("${target}Test", AbstractTestTask::class.java).configure { task ->
-            task.reports.junitXml.required.set(true)
-            task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
-            task.ignoreFailures = false
-            val environment = mapOf(
-                ACTIVE_ID_ENV to project.providers.gradleProperty(ACTIVE_ID_PROPERTY).get(),
-                HITS_ENV to project.providers.gradleProperty(HITS_PROPERTY).get(),
-            )
-            task.inputs.properties(environment)
-            when (task) {
-                is Test -> task.environment(environment)
-                is KotlinNativeTest -> environment.forEach { (key, value) -> task.environment(key, value) }
-                else -> throw GradleException("Unsupported test task: ${task.path}")
-            }
-        }
-        project.tasks.register(BUILD_TASK) { task ->
-            // Mapping the provider instead would also depend on the test task itself
-            task.dependsOn(project.tasks.named("${target}Test").get().taskDependencies)
-        }
-    }
-
-    private fun extract(name: String, destination: File) {
-        destination.parentFile.mkdirs()
-        val resource = checkNotNull(javaClass.getResourceAsStream("/com/jsoizo/mutation/$name"))
-        resource.use { input -> destination.outputStream().use { input.copyTo(it) } }
-    }
-
     private fun runMutations(project: Project) {
         val version = project.getKotlinPluginVersion()
         project.logger.lifecycle("Kotlin $version: using ${compilerResource(version)}")
         val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
         val macArm = System.getProperty("os.name") == "Mac OS X" && System.getProperty("os.arch") == "aarch64"
-        val available = supported.filter { it in kotlin.targets.names && (it == "jvm" || macArm) }
+        val available = supportedTargets.filter { it in kotlin.targets.names && (it == "jvm" || macArm) }
         val selection = project.providers.gradleProperty("mutation.targets").orNull
         val targets = selection?.split(',')?.map(String::trim)?.distinct() ?: available
         require(targets.isNotEmpty() && available.containsAll(targets)) {
@@ -138,7 +76,7 @@ class MutationPlugin : Plugin<Project> {
             val externalSources = externalSourcesFile(work, target)
             Files.deleteIfExists(externalSources.toPath())
             val result = runner.runTarget(
-                target, work, output, command + "-Pmutation.target=$target",
+                target, work, output, command + "-P$TARGET_PROPERTY=$target",
                 project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath("${target}Test"), timeout,
             )
             if (externalSources.isFile) {
