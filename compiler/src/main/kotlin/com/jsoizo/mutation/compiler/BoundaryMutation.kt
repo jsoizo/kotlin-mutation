@@ -8,10 +8,12 @@ import kotlinx.serialization.json.put
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+import org.jetbrains.kotlin.ir.IrBuiltIns
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irInt
+import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
@@ -22,6 +24,7 @@ import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
+import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.util.deepCopyWithSymbols
@@ -44,9 +47,6 @@ internal class BoundaryMutation(
 
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         val builtIns = pluginContext.irBuiltIns
-        val less = builtIns.lessFunByOperandType.getValue(builtIns.intClass)
-        val lessOrEqual = builtIns.lessOrEqualFunByOperandType.getValue(builtIns.intClass)
-        val mutationIds = linkedMapOf<Mutation, Int>()
         val select by lazy {
             val name = FqName("com.jsoizo.mutation.runtime.select")
             moduleFragment.files.asSequence()
@@ -68,98 +68,113 @@ internal class BoundaryMutation(
             }
         }.sortedBy { (path, _) -> path }
 
-        for ((path, file) in files) {
-            val entry = file.fileEntry
-            val source by lazy {
-                File(entry.name).readText().removePrefix("\uFEFF")
-                    .replace("\r\n", "\n").replace('\r', '\n')
-            }
-
-            fun IrExpression.text(): String? =
-                if (startOffset >= 0 && endOffset in startOffset..source.length) {
-                    source.substring(startOffset, endOffset)
-                } else {
-                    null
-                }
-
-            fun IrExpression.isIntLiteral(): Boolean =
-                this is IrConst && type == builtIns.intType && text()?.let(integerLiteral::matches) == true
-
-            // Default arguments of expect declarations keep offsets into the expect file
-            fun IrExpression.isIntValueInSource(): Boolean =
-                this is IrGetValue && isIntValueRead(builtIns.intType) &&
-                    text()?.removeSurrounding("`") == symbol.owner.name.asString()
-
-            fun IrCall.isBoundaryComparison(): Boolean {
-                if (symbol != less || origin != IrStatementOrigin.LT || text() == null) return false
-                val lhs = arguments[0] ?: return false
-                val rhs = arguments[1] ?: return false
-                val supported = if (lhs.isIntValueInSource()) {
-                    rhs.isIntValueInSource() || rhs.isIntLiteral()
-                } else {
-                    rhs.isIntValueInSource() && lhs.isIntLiteral()
-                }
-                return supported && source.lessThanOffset(lhs.endOffset, rhs.startOffset) != null
-            }
-
-            val candidates = mutableListOf<IrCall>()
-            file.acceptChildrenVoid(object : IrVisitorVoid() {
-                override fun visitElement(element: IrElement) {
-                    element.acceptChildrenVoid(this)
-                }
-
-                override fun visitCall(expression: IrCall) {
-                    if (expression.isBoundaryComparison()) {
-                        candidates += expression
-                    }
-                    super.visitCall(expression)
-                }
-            })
-            if (candidates.isEmpty()) continue
-
-            val idsByCall = candidates.sortedBy { it.startOffset }.associateWith { expression ->
-                val position = entry.getLineAndColumnNumbers(expression.startOffset)
-                val end = entry.getLineAndColumnNumbers(expression.endOffset)
-                val operatorOffset = checkNotNull(
-                    source.lessThanOffset(
-                        checkNotNull(expression.arguments[0]).endOffset,
-                        checkNotNull(expression.arguments[1]).startOffset,
-                    ),
-                )
-                val mutation = Mutation(
-                    path, position.line + 1, position.column + 1, end.line + 1, end.column + 1,
-                    "EqualityOperator",
-                    source.substring(expression.startOffset, expression.endOffset),
-                    source.substring(expression.startOffset, operatorOffset) + "<=" +
-                        source.substring(operatorOffset + 1, expression.endOffset),
-                )
-                mutationIds.getOrPut(mutation) { mutationIds.size + 1 }
-            }
-
-            file.transformChildren(object : IrElementTransformerVoid() {
-                override fun visitCall(expression: IrCall): IrExpression {
-                    val id = idsByCall[expression] ?: return super.visitCall(expression)
-                    val builder = DeclarationIrBuilder(
-                        pluginContext, file.symbol, expression.startOffset, expression.endOffset,
-                    )
-                    val condition = builder.irCall(select).apply {
-                        arguments[0] = builder.irInt(id)
-                    }
-                    val replacement = builder.irCall(lessOrEqual).apply {
-                        arguments[0] = checkNotNull(expression.arguments[0]).deepCopyWithSymbols()
-                        arguments[1] = checkNotNull(expression.arguments[1]).deepCopyWithSymbols()
-                    }
-                    return builder.irIfThenElse(builtIns.booleanType, condition, replacement, expression)
-                }
-            }, null)
+        val comparisons = files.map { (path, file) -> file to findComparisons(path, file, builtIns) }
+        val mutations = comparisons.flatMap { (_, found) -> found.map { it.mutation } }.distinct()
+        val ids = mutations.withIndex().associate { (index, mutation) -> mutation to index + 1 }
+        // Modules without comparisons may lack the select function, so never resolve it for them
+        comparisons.filter { (_, found) -> found.isNotEmpty() }.forEach { (file, found) ->
+            embed(file, found.associate { it.call to ids.getValue(it.mutation) }, select, pluginContext)
         }
 
         manifest.parentFile?.mkdirs()
         val records = buildJsonArray {
-            mutationIds.forEach { (mutation, id) -> add(mutation.toJson(id)) }
+            ids.forEach { (mutation, id) -> add(mutation.toJson(id)) }
         }
         manifest.writeText("$records\n")
     }
+}
+
+private class Comparison(val call: IrCall, val mutation: Mutation)
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun findComparisons(path: String, file: IrFile, builtIns: IrBuiltIns): List<Comparison> {
+    val less = builtIns.lessFunByOperandType.getValue(builtIns.intClass)
+    val entry = file.fileEntry
+    val source by lazy {
+        File(entry.name).readText().removePrefix("\uFEFF")
+            .replace("\r\n", "\n").replace('\r', '\n')
+    }
+
+    fun IrExpression.text(): String? =
+        if (startOffset >= 0 && endOffset in startOffset..source.length) {
+            source.substring(startOffset, endOffset)
+        } else {
+            null
+        }
+
+    fun IrExpression.isIntLiteral(): Boolean =
+        this is IrConst && type == builtIns.intType && text()?.let(integerLiteral::matches) == true
+
+    // Default arguments of expect declarations keep offsets into the expect file
+    fun IrExpression.isIntValueInSource(): Boolean =
+        this is IrGetValue && isIntValueRead(builtIns.intType) &&
+            text()?.removeSurrounding("`") == symbol.owner.name.asString()
+
+    fun IrCall.isBoundaryComparison(): Boolean {
+        if (symbol != less || origin != IrStatementOrigin.LT || text() == null) return false
+        val lhs = arguments[0] ?: return false
+        val rhs = arguments[1] ?: return false
+        val supported = if (lhs.isIntValueInSource()) {
+            rhs.isIntValueInSource() || rhs.isIntLiteral()
+        } else {
+            rhs.isIntValueInSource() && lhs.isIntLiteral()
+        }
+        return supported && source.lessThanOffset(lhs.endOffset, rhs.startOffset) != null
+    }
+
+    val calls = buildList {
+        file.acceptChildrenVoid(object : IrVisitorVoid() {
+            override fun visitElement(element: IrElement) {
+                element.acceptChildrenVoid(this)
+            }
+
+            override fun visitCall(expression: IrCall) {
+                if (expression.isBoundaryComparison()) add(expression)
+                super.visitCall(expression)
+            }
+        })
+    }
+    return calls.sortedBy { it.startOffset }.map { expression ->
+        val position = entry.getLineAndColumnNumbers(expression.startOffset)
+        val end = entry.getLineAndColumnNumbers(expression.endOffset)
+        val operatorOffset = checkNotNull(
+            source.lessThanOffset(
+                checkNotNull(expression.arguments[0]).endOffset,
+                checkNotNull(expression.arguments[1]).startOffset,
+            ),
+        )
+        Comparison(
+            expression,
+            Mutation(
+                path, position.line + 1, position.column + 1, end.line + 1, end.column + 1,
+                "EqualityOperator",
+                source.substring(expression.startOffset, expression.endOffset),
+                source.substring(expression.startOffset, operatorOffset) + "<=" +
+                    source.substring(operatorOffset + 1, expression.endOffset),
+            ),
+        )
+    }
+}
+
+private fun embed(file: IrFile, idsByCall: Map<IrCall, Int>, select: IrSimpleFunctionSymbol, pluginContext: IrPluginContext) {
+    val builtIns = pluginContext.irBuiltIns
+    val lessOrEqual = builtIns.lessOrEqualFunByOperandType.getValue(builtIns.intClass)
+    file.transformChildren(object : IrElementTransformerVoid() {
+        override fun visitCall(expression: IrCall): IrExpression {
+            val id = idsByCall[expression] ?: return super.visitCall(expression)
+            val builder = DeclarationIrBuilder(
+                pluginContext, file.symbol, expression.startOffset, expression.endOffset,
+            )
+            val condition = builder.irCall(select).apply {
+                arguments[0] = builder.irInt(id)
+            }
+            val replacement = builder.irCall(lessOrEqual).apply {
+                arguments[0] = checkNotNull(expression.arguments[0]).deepCopyWithSymbols()
+                arguments[1] = checkNotNull(expression.arguments[1]).deepCopyWithSymbols()
+            }
+            return builder.irIfThenElse(builtIns.booleanType, condition, replacement, expression)
+        }
+    }, null)
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
