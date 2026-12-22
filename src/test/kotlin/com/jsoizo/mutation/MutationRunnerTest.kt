@@ -205,10 +205,10 @@ class MutationRunnerTest {
         val manifest = directory.resolve("mutation/jvm.json")
         manifest.parentFile.mkdirs()
         manifest.writeText("stale")
-        val report = MutationRunner().runTarget(
+        val report = MutationRunner(
             "jvm", directory, directory.resolve("output"), listOf(directory.resolve("missing-gradle").path),
             ":shared:buildMutationTests", ":shared:jvmTest", null,
-        )
+        ).run()
 
         assertEquals(Status.ERROR, report.baseline.status)
         assertTrue(report.baseline.reason.orEmpty().startsWith("preparation build could not run:"))
@@ -322,9 +322,9 @@ class MutationRunnerTest {
         val command = listOf(
             java.path, "-cp", classpath, RunnerTestProcess::class.java.name, directory.path, build, baseline, first, second,
         )
-        return MutationRunner().runTarget(
+        return MutationRunner(
             "jvm", directory, directory.resolve("output"), command, ":shared:buildMutationTests", ":shared:jvmTest", timeout,
-        )
+        ).run()
     }
 
     private fun invocations(): List<String> = directory.resolve("invocations.txt").readLines()

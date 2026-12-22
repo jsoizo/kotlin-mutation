@@ -70,15 +70,14 @@ class MutationPlugin : Plugin<Project> {
             add("-Pmutation.worker=${project.path}")
             if (project.gradle.startParameter.isOffline) add("--offline")
         }
-        val runner = MutationRunner()
         val work = output.resolve("work")
         val results = targets.associateWith { target ->
             val externalSources = externalSourcesFile(work, target)
             Files.deleteIfExists(externalSources.toPath())
-            val result = runner.runTarget(
+            val result = MutationRunner(
                 target, work, output, command + "-P$TARGET_PROPERTY=$target",
                 project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath("${target}Test"), timeout,
-            )
+            ).run()
             if (externalSources.isFile) {
                 val paths = try {
                     Json.decodeFromString<List<String>>(externalSources.readText())
