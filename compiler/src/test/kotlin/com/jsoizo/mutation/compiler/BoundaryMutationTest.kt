@@ -42,6 +42,25 @@ class BoundaryMutationTest {
     }
 
     @Test
+    fun skipsCopiedExpectDefaultsEvenWhenActualSourceMatches() {
+        val manifest = compile(
+            common = "expect fun early(hour: Int, limit: Int, early: Boolean = hour < limit): Boolean",
+            jvm = """
+                actual fun early(hour: Int, limit: Int, early: Boolean)/*hour < limit */: Boolean = early && hour < limit
+                fun ordinary(a: Int, b: Int, early: Boolean = a < b) = early
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                record(1, 1, 94, 1, 106, "hour < limit", "hour <= limit"),
+                record(2, 2, 47, 2, 52, "a < b", "a <= b"),
+            ),
+            manifest,
+        )
+    }
+
+    @Test
     fun skipsDefaultArgumentsOfExpectDeclarations() {
         val manifest = compile(
             common = "expect fun early(hour: Int, limit: Int, early: Boolean = hour < limit): Boolean",
