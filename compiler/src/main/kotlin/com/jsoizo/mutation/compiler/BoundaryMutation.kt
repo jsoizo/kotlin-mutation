@@ -1,6 +1,7 @@
 package com.jsoizo.mutation.compiler
 
 import java.io.File
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -58,13 +59,17 @@ internal class BoundaryMutation(
                 }?.symbol ?: error("Kotlin Mutation requires a top-level com.jsoizo.mutation.runtime.select(Int): Boolean")
         }
 
+        val externalSources = sortedSetOf<String>()
         val files = moduleFragment.files.mapNotNull { file ->
             val source = File(file.fileEntry.name).canonicalFile
             val path = source.toPath()
-            if (path.startsWith(sourceRoot) && toolsRoot?.let(path::startsWith) != true && source.isFile) {
-                sourceRoot.relativize(path).toFile().invariantSeparatorsPath to file
-            } else {
-                null
+            when {
+                toolsRoot?.let(path::startsWith) == true || !source.isFile -> null
+                !path.startsWith(sourceRoot) -> {
+                    externalSources += source.path
+                    null
+                }
+                else -> sourceRoot.relativize(path).toFile().invariantSeparatorsPath to file
             }
         }.sortedBy { (path, _) -> path }
 
@@ -81,6 +86,8 @@ internal class BoundaryMutation(
             ids.forEach { (mutation, id) -> add(mutation.toJson(id)) }
         }
         manifest.writeText("$records\n")
+        manifest.resolveSibling("${manifest.nameWithoutExtension}-external-sources.json")
+            .writeText(Json.encodeToString(externalSources.toList()) + "\n")
     }
 }
 

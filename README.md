@@ -100,6 +100,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 - Supports only the `jvm` and `macosArm64` targets.
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
 - Skips comparisons in default arguments of `expect` declarations.
+- Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.
 
