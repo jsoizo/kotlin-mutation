@@ -77,9 +77,10 @@ class MutationPlugin : Plugin<Project> {
             task.reports.junitXml.required.set(true)
             task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
             task.ignoreFailures = false
-            val environment = listOf("KOTLIN_MUTATION_ID", "KOTLIN_MUTATION_HITS").associateWith {
-                project.providers.environmentVariable(it).get()
-            }
+            val environment = mapOf(
+                ACTIVE_ID_ENV to project.providers.gradleProperty(ACTIVE_ID_PROPERTY).get(),
+                HITS_ENV to project.providers.gradleProperty(HITS_PROPERTY).get(),
+            )
             task.inputs.properties(environment)
             when (task) {
                 is Test -> task.environment(environment)

@@ -3,10 +3,10 @@ package com.jsoizo.mutation.runtime
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-internal actual fun environment(name: String): String = requireNotNull(System.getenv(name))
+internal actual fun environment(name: String): String? = System.getenv(name)
 
 private val recorded = ConcurrentHashMap.newKeySet<Int>()
 
-internal actual fun recordHit(id: Int) {
-    if (recorded.add(id)) File(hitDirectory, id.toString()).createNewFile()
+internal actual fun recordHit(directory: String, id: Int) {
+    if (recorded.add(id)) File(directory, id.toString()).createNewFile()
 }
