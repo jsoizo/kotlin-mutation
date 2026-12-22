@@ -71,7 +71,7 @@ internal class BoundaryMutation(
         val comparisons = files.map { (path, file) -> file to findComparisons(path, file, builtIns) }
         val mutations = comparisons.flatMap { (_, found) -> found.map { it.mutation } }.distinct()
         val ids = mutations.withIndex().associate { (index, mutation) -> mutation to index + 1 }
-        // Modules without comparisons may lack the select function, so never resolve it for them
+        // Skip resolving select when there are no comparisons; such modules may omit it
         comparisons.filter { (_, found) -> found.isNotEmpty() }.forEach { (file, found) ->
             embed(file, found.associate { it.call to ids.getValue(it.mutation) }, select, pluginContext)
         }

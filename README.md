@@ -1,22 +1,25 @@
 # Kotlin Mutation
 
-A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMutant` task mutates `Int` `<` comparisons to `<=` and reports which mutations your `jvm` and `macosArm64` tests catch.
+A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMutant` task mutates `Int` `<` comparisons to `<=` and reports whether `jvm` and `macosArm64` tests detect each mutation.
 
 ## Try the sample
 
-Run the sample with JDK 25 (JVM-only runs are also tested on JDK 17). Running the `macosArm64` target requires an Apple Silicon Mac with Xcode Command Line Tools.
+Run the sample with JDK 25; CI also tests JVM-only runs on JDK 17. The `macosArm64` target requires an Apple Silicon Mac with Xcode Command Line Tools.
 
 ```sh
 ./gradlew testMutant
 ```
 
-To run only the JVM target, pass `-Pmutation.targets=jvm`. When the task finishes, open `sample/build/mutation/report.html`.
+- To run only the JVM target, pass `-Pmutation.targets=jvm`.
+- To test a specific Kotlin patch version, pass `-Psample.kotlinVersion=2.4.10`.
 
-In [the macOS test](sample/src/macosArm64Test/kotlin/CarryOnTest.kt), change `fitsCarryOn(11)` to `fitsCarryOn(10)` and run `testMutant` again. The `macosArm64` result for `fitsCarryOn` changes from **SURVIVED** to **KILLED**.
+When the task finishes, open `sample/build/mutation/report.html`.
+
+On macOS Arm64, change `fitsCarryOn(11)` to `fitsCarryOn(10)` in [`sample/src/macosArm64Test/kotlin/CarryOnTest.kt`](sample/src/macosArm64Test/kotlin/CarryOnTest.kt) and run `./gradlew testMutant` again. The `macosArm64` result for `fitsCarryOn` changes from `SURVIVED` to `KILLED`.
 
 ## Use the plugin in your project
 
-This preview is not published to a remote repository yet, so build and install it to `mavenLocal()` from source. A single plugin version supports all listed Kotlin release lines: it selects a bundled compiler plugin matching the Kotlin Gradle plugin's major and minor version, and fails before running tests on prerelease or unsupported versions.
+The plugin is not published to a remote repository; build and install it to `mavenLocal()` from source. It bundles a compiler plugin for each supported Kotlin minor version, selects the one matching your Kotlin Gradle plugin, and fails before running tests for prerelease or unsupported versions.
 
 | Kotlin line | Tested Kotlin / Gradle versions |
 | --- | --- |
@@ -24,12 +27,10 @@ This preview is not published to a remote repository yet, so build and install i
 | 2.4 | 2.4.10 (Gradle 9.9.4), 2.4.21 (Gradle 9.9.4) |
 | 2.5 | 2.5.0 (Gradle 9.9.4) |
 
-CI runs every pair on the JVM. A manually started run also covers 2.3.21, 2.4.21, and 2.5.0 on macOS Arm64.
-
-Other patch releases in these lines use the same compiler plugin as the tested versions, but are untested. To run the sample in this repository against a specific Kotlin patch version, pass `-Psample.kotlinVersion=2.4.10` to `./gradlew testMutant`.
+CI runs every pair on the JVM. A manual `workflow_dispatch` run also tests 2.3.21, 2.4.21, and 2.5.0 on macOS Arm64. Other patch releases in these lines use the same compiler plugin but are not tested.
 
 1. In this repository, run `./gradlew publishToMavenLocal`.
-2. Add `mavenLocal()` to the plugin repositories in your project's `settings.gradle.kts`.
+2. Add `mavenLocal()` to the plugin repositories in your project's `settings.gradle.kts`:
 
    ```kotlin
    pluginManagement {
@@ -41,7 +42,7 @@ Other patch releases in these lines use the same compiler plugin as the tested v
    }
    ```
 
-3. Apply the plugin in your KMP module's `build.gradle.kts`.
+3. Apply the plugin in your KMP module's `build.gradle.kts`:
 
    ```kotlin
    plugins {
@@ -50,56 +51,58 @@ Other patch releases in these lines use the same compiler plugin as the tested v
    }
    ```
 
-4. Run `./gradlew testMutant` for a single-module project, or `./gradlew :shared:testMutant` for a module named `shared`. Open `build/mutation/report.html` in that module. Machine-readable output is written to `build/mutation/report.json`.
+4. Run `./gradlew testMutant` for a single-module project, or `./gradlew :shared:testMutant` for a `shared` subproject. Open `build/mutation/report.html` in that module, or read `build/mutation/report.json` for machine-readable output.
 
 ## Read the results
 
-Each row in `report.html` is one mutation. It shows the source location and line, the mutation operator, the change as `original → replacement`, and the status for each target. Different mutations at the same location get separate rows.
+Each row in `report.html` represents one mutation, showing its location, source line, mutation operator, change (`original → replacement`), and status per target. Distinct mutations at the same position appear on separate rows.
 
 | Status | Meaning |
 | --- | --- |
-| KILLED | At least one test failed under the mutation, or the test process crashed after reaching it. The report lists the failing tests, or gives a reason if no failing test was recorded. |
-| SURVIVED | All tests passed despite the mutation. If the set of tests differs from the baseline, the report says so. |
-| NO_COVERAGE | The baseline run never executed this comparison. |
-| ABSENT | This target's manifest does not contain this mutation. |
-| ERROR | The baseline did not pass, Gradle itself failed, or the run produced invalid or inconsistent evidence. See logs under `build/mutation/<target>/`. |
-| TIMEOUT | The run reached the mutation and then exceeded the time limit, for example because of an infinite loop. This counts as detected. If the baseline itself exceeds its limit, the task fails. |
+| `KILLED` | At least one test failed, or the test task failed after reaching the mutation (for example, a process crash). Lists failing tests, or a reason if no failing test was recorded. |
+| `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
+| `NO_COVERAGE` | The baseline run did not execute this comparison. |
+| `ABSENT` | This target's manifest does not contain this mutation. |
+| `ERROR` | The baseline did not pass, Gradle failed, or the manifest, hit markers, or test XML were missing or invalid. See logs in `build/mutation/<target>/`. |
+| `TIMEOUT` | The run reached the mutation and exceeded the time limit (for example, an infinite loop). Counts as detected. If the baseline exceeds its time limit, its status is `TIMEOUT` and the task fails. |
 
-The task fails if the baseline does not pass or if any mutation ends in `ERROR`. Mutations that end in `SURVIVED` or `TIMEOUT` do not fail the build.
+If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `SURVIVED` and `TIMEOUT` mutations do not fail the build.
 
 ### Time limits
 
-For each target, the plugin compiles and links the tests, runs them once without a mutation as the baseline, and then runs them once per covered mutation.
+For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation.
 
 | Gradle run | Default time limit |
 | --- | --- |
-| Compile and link, including the Kotlin/Native toolchain download | None |
+| Compile and link (including Kotlin/Native toolchain download) | None |
 | Baseline | 180 seconds |
-| Each mutation | 3 × the baseline duration + 10 seconds |
+| Each mutation | 3 × baseline duration + 10 seconds |
 
-To use a fixed limit for the baseline and every mutation instead, pass `-Pmutation.timeoutSeconds=300`. Raise it if mutations that are only slow end in `TIMEOUT`.
+To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit.
 
 ### JSON report
 
-`report.json` has a top-level `schemaVersion`, currently `1`, and a `targets` object. Each target has its `baseline` result and a `mutants` array. Each mutant has these fields:
+`report.json` contains a top-level `schemaVersion` (`1`) and a `targets` object. Each target has a `baseline` result and a `mutants` array. Each mutant has these fields:
 
 | Field | Meaning |
 | --- | --- |
-| `id` | Number of the mutant within this target. The same mutation can have a different `id` on another target. |
+| `id` | Numeric identifier unique within the target. The same mutation can have a different `id` on another target. |
 | `file` | Source file path, relative to the module directory. |
-| `line`, `column` | Start of the mutated expression, counted from 1. |
-| `endLine`, `endColumn` | End of the mutated expression, counted from 1. `endColumn` is exclusive: it is the column just after the last character. |
-| `mutatorName` | Mutation operator category, such as `EqualityOperator`. Names follow [Stryker](https://stryker-mutator.io/docs/mutation-testing-elements/supported-mutators/) where it has a matching category. |
-| `original`, `replacement` | Full source text of the expression before and after the mutation, such as `a < b` and `a <= b`. |
-| `status` | One of the statuses above, except `ABSENT`, which appears only in `report.html`. |
-| `reason`, `log`, `failedTests` | Details of the run. Each field is omitted when it does not apply. |
+| `line`, `column` | 1-based start position of the mutated expression. |
+| `endLine`, `endColumn` | 1-based end position of the mutated expression (`endColumn` is exclusive). |
+| `mutatorName` | Operator category (such as `EqualityOperator`), following [Stryker mutator names](https://stryker-mutator.io/docs/mutation-testing-elements/supported-mutators/) where applicable. |
+| `original`, `replacement` | Source text of the expression before and after mutation (for example, `a < b` and `a <= b`). |
+| `status` | One of `KILLED`, `SURVIVED`, `NO_COVERAGE`, `ERROR`, or `TIMEOUT`. (`ABSENT` appears only in `report.html`.) |
+| `reason`, `log`, `failedTests` | Optional run details. Each field is omitted when not applicable. |
 
-## Current limitations
+## Limitations
 
 - Supports only the `jvm` and `macosArm64` targets.
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
-- Skips such comparisons in default arguments of `expect` declarations.
-- Runs the standard Gradle test tasks as separate subprocesses on Unix hosts only.
-- Supports one `testMutant` session at a time per checkout.
+- Skips comparisons in default arguments of `expect` declarations.
+- Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
+- Supports one `testMutant` run at a time per checkout.
 
-[MIT License](LICENSE)
+## License
+
+[MIT](LICENSE)
