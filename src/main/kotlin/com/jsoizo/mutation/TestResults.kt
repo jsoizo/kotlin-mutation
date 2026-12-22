@@ -1,0 +1,72 @@
+package com.jsoizo.mutation
+
+import org.w3c.dom.Element
+import org.xml.sax.helpers.DefaultHandler
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilder
+import javax.xml.parsers.DocumentBuilderFactory
+
+internal data class TestCase(val className: String, val name: String, val skipped: Boolean)
+
+internal data class TestResults(val tests: Map<TestCase, Int>, val failedTests: List<String>)
+
+internal fun deleteTestResults(directory: Path) = xmlFiles(directory).forEach { Files.delete(it) }
+
+internal fun readTestResults(directory: Path): TestResults {
+    val parser = DocumentBuilderFactory.newDefaultInstance().apply {
+        setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+        setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
+    }.newDocumentBuilder()
+    parser.setErrorHandler(DefaultHandler())
+
+    val records = xmlFiles(directory).flatMap { readSuite(parser, it) }
+    return TestResults(
+        tests = records.groupingBy { it.testCase }.eachCount(),
+        failedTests = records.filter { it.failure || it.error }.map { "${it.testCase.className}.${it.testCase.name}" }.sorted(),
+    )
+}
+
+private data class TestRecord(val testCase: TestCase, val failure: Boolean, val error: Boolean)
+
+private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
+    val suite = parser.parse(path.toFile()).documentElement
+    val children = suite.childElements().toList()
+    require(suite.tagName == "testsuite" && children.none { it.tagName == "error" || it.tagName == "failure" }) {
+        "invalid test suite in ${path.fileName}"
+    }
+    val records = children.filter { it.tagName == "testcase" }.map { element ->
+        require(element.hasAttribute("classname") && element.hasAttribute("name")) {
+            "missing classname or name attribute on testcase in ${path.fileName}"
+        }
+        val tags = element.childElements().map { it.tagName }.toSet()
+        TestRecord(
+            TestCase(element.getAttribute("classname"), element.getAttribute("name"), skipped = "skipped" in tags),
+            failure = "failure" in tags,
+            error = "error" in tags,
+        )
+    }
+    val counts = mapOf(
+        "tests" to records.size,
+        "skipped" to records.count { it.testCase.skipped },
+        "failures" to records.count { it.failure },
+        "errors" to records.count { it.error },
+    )
+    require(counts.all { (name, count) -> (suite.getAttributeNode(name)?.value ?: "0").toInt() == count }) {
+        "mismatched suite counts in ${path.fileName}"
+    }
+    return records
+}
+
+private fun xmlFiles(directory: Path): List<Path> = try {
+    Files.newDirectoryStream(directory, "*.xml").use { it.sorted() }
+} catch (_: NoSuchFileException) {
+    emptyList()
+}
+
+private fun Element.childElements(): Sequence<Element> =
+    generateSequence(firstChild) { it.nextSibling }.filterIsInstance<Element>()

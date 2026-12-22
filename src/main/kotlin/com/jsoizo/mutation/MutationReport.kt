@@ -35,6 +35,11 @@ internal object MutationReport {
         checkNotNull(javaClass.getResourceAsStream("report.css")).use { it.reader().readText() }
     }
 
+    private val mutationOrder = compareBy(
+        Mutation::file, Mutation::line, Mutation::column, Mutation::endLine, Mutation::endColumn,
+        Mutation::mutatorName, Mutation::replacement,
+    )
+
     fun write(output: File, projectDir: File, targets: Map<String, TargetResult>) {
         Files.createDirectories(output.toPath())
         File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, targets)) + "\n")
@@ -42,24 +47,18 @@ internal object MutationReport {
     }
 
     private fun render(projectDir: File, targets: Map<String, TargetResult>): String {
-        val rows = mutableMapOf<Mutation, MutableMap<String, Mutant>>()
-        for ((name, target) in targets) {
-            for (mutant in target.mutants) {
-                val mutation = Mutation(
+        val rows = targets.entries
+            .flatMap { (name, target) -> target.mutants.map { name to it } }
+            .groupBy { (_, mutant) ->
+                Mutation(
                     mutant.file, mutant.line, mutant.column, mutant.endLine, mutant.endColumn,
                     mutant.mutatorName, mutant.replacement,
                 )
-                rows.getOrPut(mutation) { mutableMapOf() }[name] = mutant
             }
-        }
-
-        val sources = mutableMapOf<String, List<String>>()
-        val mutations = rows.keys.sortedWith(
-            compareBy(
-                Mutation::file, Mutation::line, Mutation::column, Mutation::endLine, Mutation::endColumn,
-                Mutation::mutatorName, Mutation::replacement,
-            ),
-        )
+            .mapValues { (_, mutants) -> mutants.toMap() }
+            .toList()
+            .sortedWith(compareBy(mutationOrder) { (mutation, _) -> mutation })
+        val sources = rows.map { (mutation, _) -> mutation.file }.distinct().associateWith { readSource(projectDir, it) }
         return buildString {
             appendLine("<!doctype html>")
             appendHTML(prettyPrint = false).html {
@@ -86,22 +85,20 @@ internal object MutationReport {
                                 }
                             }
                             tbody {
-                                mutations.forEach { mutation ->
+                                rows.forEach { (mutation, mutants) ->
                                     val (file, line, column) = mutation
-                                    val lines = sources.getOrPut(file) { readSource(projectDir, file) }
-                                    val statuses = rows.getValue(mutation)
                                     tr {
                                         td {
                                             small { +"$file:$line:$column" }
                                             code {
-                                                +(lines.getOrNull(line - 1)?.trim { Character.isWhitespace(it) }
+                                                +(sources.getValue(file).getOrNull(line - 1)?.trim { Character.isWhitespace(it) }
                                                     ?: "Source unavailable")
                                             }
                                             small { +mutation.mutatorName }
-                                            code { +"${statuses.values.first().original} → ${mutation.replacement}" }
+                                            code { +"${mutants.values.first().original} → ${mutation.replacement}" }
                                         }
                                         targets.keys.forEach { name ->
-                                            val mutant = statuses[name]
+                                            val mutant = mutants[name]
                                             val status = mutant?.status?.name ?: "ABSENT"
                                             td {
                                                 span(status) { +status }
