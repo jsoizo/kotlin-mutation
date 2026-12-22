@@ -1,11 +1,7 @@
 package com.jsoizo.mutation
 
-import com.google.gson.JsonParseException
-import com.google.gson.JsonParser
-import com.google.gson.JsonPrimitive
-import com.google.gson.Strictness
-import com.google.gson.stream.JsonReader
-import com.google.gson.stream.JsonToken
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
@@ -37,7 +33,7 @@ internal class MutationRunner {
         val sites = try {
             readManifest(manifest)
         } catch (error: Exception) {
-            if (error !is IOException && error !is IllegalArgumentException && error !is JsonParseException) throw error
+            if (error !is IOException && error !is IllegalArgumentException) throw error
             val outcome = if (baseline.outcome.status == Status.PASSED) {
                 baseline.outcome.copy(status = Status.ERROR, reason = "invalid manifest: ${error.message}")
             } else baselineResult(baseline, emptyList())
@@ -71,39 +67,10 @@ internal class MutationRunner {
     }
 
     private fun readManifest(manifest: Path): List<MutationSite> {
-        val contents = Files.readString(manifest).trim()
-        require(contents.startsWith('[') && contents.endsWith(']')) { "expected an array of mutants" }
-
-        val records = JsonReader(contents.reader()).use { reader ->
-            reader.strictness = Strictness.STRICT
-            val records = JsonParser.parseReader(reader)
-            require(records.isJsonArray && reader.peek() == JsonToken.END_DOCUMENT) { "expected an array of mutants" }
-            records.asJsonArray
-        }
-        val ids = mutableSetOf<Int>()
-        return records.map { record ->
-            require(record.isJsonObject) { "invalid mutant record or duplicate id" }
-            val fields = record.asJsonObject
-            val id = positiveInteger(fields["id"] as? JsonPrimitive)
-            val file = string(fields["file"] as? JsonPrimitive)
-            val line = positiveInteger(fields["line"] as? JsonPrimitive)
-            val column = positiveInteger(fields["column"] as? JsonPrimitive)
-            val endLine = positiveInteger(fields["endLine"] as? JsonPrimitive)
-            val endColumn = positiveInteger(fields["endColumn"] as? JsonPrimitive)
-            val mutatorName = string(fields["mutatorName"] as? JsonPrimitive)
-            val original = string(fields["original"] as? JsonPrimitive)
-            val replacement = string(fields["replacement"] as? JsonPrimitive)
-            require(id != null && !file.isNullOrEmpty() && line != null && column != null &&
-                endLine != null && endColumn != null && !mutatorName.isNullOrEmpty() && !original.isNullOrEmpty() &&
-                replacement != null && ids.add(id)) { "invalid mutant record or duplicate id" }
-            MutationSite(id, file, line, column, endLine, endColumn, mutatorName, original, replacement)
-        }.sortedBy { it.id }
+        val sites = Json.decodeFromString<List<MutationSite>>(Files.readString(manifest))
+        require(sites.distinctBy { it.id }.size == sites.size) { "duplicate mutant id" }
+        return sites.sortedBy { it.id }
     }
-
-    private fun positiveInteger(value: JsonPrimitive?): Int? =
-        value?.takeIf { it.isNumber }?.asString?.toIntOrNull()?.takeIf { it > 0 }
-
-    private fun string(value: JsonPrimitive?): String? = value?.takeIf { it.isString }?.asString
 
     private fun runTests(
         command: List<String>,
@@ -229,6 +196,7 @@ internal class MutationRunner {
     private fun Element.childElements(): Sequence<Element> =
         generateSequence(firstChild) { it.nextSibling }.filterIsInstance<Element>()
 
+    @Serializable
     private data class MutationSite(
         val id: Int,
         val file: String,
@@ -239,7 +207,12 @@ internal class MutationRunner {
         val mutatorName: String,
         val original: String,
         val replacement: String,
-    )
+    ) {
+        init {
+            require(listOf(id, line, column, endLine, endColumn).all { it > 0 }) { "mutant $id has a non-positive number" }
+            require(listOf(file, mutatorName, original).none { it.isEmpty() }) { "mutant $id has an empty field" }
+        }
+    }
 
     private data class TestCase(val className: String, val name: String, val skipped: Boolean)
 

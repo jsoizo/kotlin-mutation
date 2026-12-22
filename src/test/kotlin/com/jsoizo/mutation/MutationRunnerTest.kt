@@ -47,7 +47,8 @@ class MutationRunnerTest {
             val report = runTarget("missing:$field")
 
             assertEquals(Status.ERROR, report.baseline.status, field)
-            assertEquals("invalid manifest: invalid mutant record or duplicate id", report.baseline.reason, field)
+            val reason = report.baseline.reason.orEmpty()
+            assertTrue(reason.startsWith("invalid manifest:") && field in reason, reason)
             assertTrue(report.mutants.isEmpty(), field)
         }
     }
@@ -104,7 +105,7 @@ class MutationRunnerTest {
         val report = runTarget("emptyManifest")
 
         assertEquals(Status.ERROR, report.baseline.status)
-        assertEquals("invalid manifest: expected an array of mutants", report.baseline.reason)
+        assertTrue(report.baseline.reason.orEmpty().startsWith("invalid manifest:"))
         assertTrue(report.mutants.isEmpty())
         assertEquals(listOf("0"), invocations())
     }
@@ -158,7 +159,8 @@ internal object RunnerTestProcess {
             manifest.writeText(
                 when {
                     scenario == "emptyManifest" -> " \n"
-                    scenario.startsWith("missing:") -> records.replaceFirst("\"${scenario.substringAfter(':')}\"", "\"other\"")
+                    scenario.startsWith("missing:") ->
+                        records.replaceFirst(Regex(""",\s*"${scenario.substringAfter(':')}":(\d+|"[^"]*")"""), "")
                     else -> records
                 },
             )

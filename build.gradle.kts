@@ -2,6 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     `java-gradle-plugin`
     `maven-publish`
 }
@@ -51,8 +52,8 @@ publishing {
 
 dependencies {
     compileOnly(libs.kotlin.gradle.plugin)
-    implementation(libs.gson)
     implementation(libs.kotlinx.html)
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.api)
     testRuntimeOnly(libs.junit.engine)
