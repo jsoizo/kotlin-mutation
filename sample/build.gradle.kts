@@ -19,3 +19,10 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+
+val jvmMain = kotlin.targets.getByName("jvm").compilations.getByName("main")
+val runCoatCheck = tasks.register<JavaExec>("runCoatCheck") {
+    mainClass.set("sample.CoatCheckKt")
+    classpath(jvmMain.output.allOutputs, jvmMain.runtimeDependencyFiles)
+}
+tasks.named("jvmTest") { dependsOn(runCoatCheck) }
