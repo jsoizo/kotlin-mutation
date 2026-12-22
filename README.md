@@ -62,7 +62,7 @@ Each row in `report.html` is one mutation. It shows the source location and line
 | SURVIVED | All tests passed despite the mutation. If the set of tests differs from the baseline, the report says so. |
 | NO_COVERAGE | The baseline run never executed this comparison. |
 | ABSENT | This target's manifest does not contain this mutation. |
-| ERROR | The baseline did not pass, Gradle itself failed, or the run produced invalid or inconsistent evidence. See logs under `build/mutation/<target>/`. |
+| ERROR | The baseline did not pass, Gradle itself failed, the mutations changed after the baseline because a source file was edited, or the run produced invalid or inconsistent evidence. See logs under `build/mutation/<target>/`. |
 | TIMEOUT | The run reached the mutation and then exceeded the time limit, for example because of an infinite loop. This counts as detected. If the baseline itself exceeds its limit, the task fails. |
 
 The task fails if the baseline does not pass or if any mutation ends in `ERROR`. Mutations that end in `SURVIVED` or `TIMEOUT` do not fail the build.
@@ -100,6 +100,6 @@ To use a fixed limit for the baseline and every mutation instead, pass `-Pmutati
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
 - Skips such comparisons in default arguments of `expect` declarations.
 - Runs the standard Gradle test tasks as separate subprocesses on Unix hosts only.
-- Supports one `testMutant` session at a time per checkout.
+- Supports one `testMutant` session at a time per checkout. Do not edit the module while it runs: an edit that leaves the list of mutations unchanged, such as one in a test, is not detected.
 
 [MIT License](LICENSE)

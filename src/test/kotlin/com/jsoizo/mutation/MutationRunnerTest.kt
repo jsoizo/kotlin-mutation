@@ -2,6 +2,8 @@ package com.jsoizo.mutation
 
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +67,34 @@ class MutationRunnerTest {
         assertEquals("Gradle exceeded 3s; expected hit for 2, found []", report.mutants[1].reason)
         assertTrue(report.failed)
         assertFalse(report.copy(mutants = report.mutants.take(1)).failed)
+    }
+
+    @Test
+    fun rejectsVerdictsAfterMutationSitesChange() {
+        for (change in listOf("editSource", "deleteManifest")) {
+            val report = runTarget(first = "fail+$change", second = "pass")
+
+            assertEquals(listOf(Status.ERROR, Status.ERROR, Status.NO_COVERAGE), report.mutants.map { it.status }, change)
+            assertEquals(
+                List(2) { "mutation sites changed after the baseline" }, report.mutants.take(2).map { it.reason }, change,
+            )
+            assertTrue(report.failed, change)
+        }
+    }
+
+    @Test
+    fun stopsTestProcessThatOutlivesGradleAfterATimeout() {
+        val report = runTarget(first = "detachedTest+hang+noHit", timeout = 3)
+
+        assertEquals("Gradle exceeded 3s; expected hit for 1, found []", report.mutants.first().reason)
+        val pid = directory.resolve("detached.pid").readText().toLong()
+        ProcessHandle.of(pid).ifPresent { process ->
+            try {
+                process.onExit().get(5, TimeUnit.SECONDS)
+            } finally {
+                process.destroyForcibly()
+            }
+        }
     }
 
     @Test
@@ -323,6 +353,12 @@ internal object RunnerTestProcess {
             else -> listOf(activeId)
         }
         hits.forEach { hitDirectory.resolve(it).createNewFile() }
+        if ("editSource" in behavior) {
+            val manifest = directory.resolve("mutation/jvm.json")
+            manifest.writeText(manifest.readText().replace("a < b", "b < a"))
+        }
+        if ("deleteManifest" in behavior) directory.resolve("mutation/jvm.json").delete()
+        if ("detachedTest" in behavior) startDetachedTest(directory)
         if ("hang" in behavior) Thread.sleep(30_000)
 
         val failed = "fail" in behavior
@@ -350,5 +386,30 @@ internal object RunnerTestProcess {
         }
         println("Execution failed for task '$failedTask'.")
         exitProcess(1)
+    }
+
+    private fun startDetachedTest(directory: File) {
+        // macOS kills copies of system binaries such as sleep, but not a copy of the JDK launcher
+        val javaHome = File(System.getProperty("java.home"))
+        val executable = directory.resolve("jdk/bin/java")
+        javaHome.resolve("bin/java").copyTo(executable)
+        executable.setExecutable(true)
+        Files.createSymbolicLink(directory.resolve("jdk/lib").toPath(), javaHome.resolve("lib").toPath())
+        val started = directory.resolve("detached.pid")
+        val classpath = System.getProperty("java.class.path")
+        // The shell exits at once, so the test is not a descendant of this process, as with a Gradle daemon
+        val script = "'${executable.path}' -cp '$classpath' ${DetachedTestProcess::class.java.name} '${started.path}' >/dev/null 2>&1 &"
+        ProcessBuilder("sh", "-c", script).start().waitFor()
+        while (!started.exists()) Thread.sleep(50)
+    }
+}
+
+internal object DetachedTestProcess {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val written = File("${args[0]}.tmp")
+        written.writeText(ProcessHandle.current().pid().toString())
+        written.renameTo(File(args[0]))
+        Thread.sleep(60_000)
     }
 }
