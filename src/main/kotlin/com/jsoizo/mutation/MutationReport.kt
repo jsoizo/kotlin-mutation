@@ -105,6 +105,7 @@ internal object MutationReport {
                                             val status = mutant?.status?.name ?: "ABSENT"
                                             td {
                                                 span(status) { +status }
+                                                mutant?.reason?.let { p { +it } }
                                                 mutant?.failedTests.orEmpty().forEach { code { +it } }
                                             }
                                         }

@@ -49,7 +49,8 @@ span {
   background: #e4eaf2;
 }
 
-.KILLED {
+.KILLED,
+.TIMEOUT {
   background: #ddf5ee;
   color: #006a60;
 }
@@ -59,8 +60,7 @@ span {
   color: #913d17;
 }
 
-.ERROR,
-.TIMEOUT {
+.ERROR {
   background: #fee2e2;
   color: #991b1b;
 }

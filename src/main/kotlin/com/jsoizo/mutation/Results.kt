@@ -3,9 +3,7 @@ package com.jsoizo.mutation
 import kotlinx.serialization.Serializable
 
 internal enum class Status {
-    PASSED, FAILED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT;
-
-    val inconclusive: Boolean get() = this == ERROR || this == TIMEOUT
+    PASSED, FAILED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT
 }
 
 @Serializable
@@ -13,7 +11,7 @@ internal data class Report(val schemaVersion: Int, val targets: Map<String, Targ
 
 @Serializable
 internal data class TargetResult(val baseline: Outcome, val mutants: List<Mutant>) {
-    val failed: Boolean get() = baseline.status != Status.PASSED || mutants.any { it.status.inconclusive }
+    val failed: Boolean get() = baseline.status != Status.PASSED || mutants.any { it.status == Status.ERROR }
 }
 
 @Serializable

@@ -20,3 +20,16 @@ fun countAvailableSeats(occupiedSeats: List<Boolean>): Int {
     }
     return available
 }
+
+fun boardingGroups(passengers: Int): Int {
+    var groups = 0
+    var boarded = 0
+    while (boarded < passengers) {
+        boarded = minOf(boarded + 10, passengers)
+        groups++
+    }
+    return groups
+}
+
+fun totalStopsUntil(stop: Int, lastStop: Int): Int =
+    if (stop < lastStop) 1 + totalStopsUntil(minOf(stop + 1, lastStop), lastStop) else 0

@@ -114,9 +114,8 @@ jobs:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ matrix.kotlin }}
 
-      # The first run downloads and warms up the Kotlin/Native toolchain
       - name: Check the JVM and macOS sample
-        run: gradle checkSample -Pmutation.targets=jvm,macosArm64 -Pmutation.timeoutSeconds=600 -Psample.kotlinVersion=${{ matrix.kotlin }}
+        run: gradle checkSample -Pmutation.targets=jvm,macosArm64 -Psample.kotlinVersion=${{ matrix.kotlin }}
 
       - name: Save Gradle dependencies
         if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'

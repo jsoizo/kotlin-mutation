@@ -29,7 +29,7 @@ class MutationReportTest {
                 listOf(
                     Mutant(
                         3, source.name, 1, 14, 1, 19, "EqualityOperator", "a < b", "a <= b", Status.ERROR,
-                        reason = "test inventory differs from baseline",
+                        reason = "expected <hit>",
                     ),
                 ),
             ),
@@ -57,7 +57,7 @@ class MutationReportTest {
                   "mutants": [
                     {"id": 3, "file": "Logic.kt", "line": 1, "column": 14, "endLine": 1, "endColumn": 19,
                      "mutatorName": "EqualityOperator", "original": "a < b", "replacement": "a <= b", "status": "ERROR",
-                     "reason": "test inventory differs from baseline"}
+                     "reason": "expected <hit>"}
                   ]
                 }
               }
@@ -72,7 +72,7 @@ class MutationReportTest {
         assertTrue(html.contains("jvm baseline: PASSED · native&lt;&amp;&gt; baseline: PASSED"))
         val firstRow = """<tr><td><small>Logic.kt:1:14</small><code>val less = a &lt; b &amp;&amp; c &gt; d</code>""" +
             """<small>EqualityOperator</small><code>a &lt; b → a &lt;= b</code></td>""" +
-            """<td><span class="KILLED">KILLED</span></td><td><span class="ERROR">ERROR</span></td></tr>"""
+            """<td><span class="KILLED">KILLED</span></td><td><span class="ERROR">ERROR</span><p>expected &lt;hit&gt;</p></td></tr>"""
         val secondRow = """<tr><td><small>Logic.kt:2:15</small><code>val again = e &lt; f</code>""" +
             """<small>EqualityOperator</small><code>e &lt; f → e &lt;= f</code></td>""" +
             """<td><span class="NO_COVERAGE">NO_COVERAGE</span></td><td><span class="ABSENT">ABSENT</span></td></tr>"""

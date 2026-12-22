@@ -58,14 +58,26 @@ Each row in `report.html` is one mutation. It shows the source location and line
 
 | Status | Meaning |
 | --- | --- |
-| KILLED | At least one test failed under the mutation. The report lists the failing tests. |
-| SURVIVED | All tests passed despite the mutation. |
+| KILLED | At least one test failed under the mutation, or the test process crashed after reaching it. The report lists the failing tests, or gives a reason if no failing test was recorded. |
+| SURVIVED | All tests passed despite the mutation. If the set of tests differs from the baseline, the report says so. |
 | NO_COVERAGE | The baseline run never executed this comparison. |
 | ABSENT | This target's manifest does not contain this mutation. |
-| ERROR | The baseline failed or the run produced invalid or inconsistent evidence. See logs under `build/mutation/<target>/`. |
-| TIMEOUT | A baseline or mutant Gradle run exceeded the timeout. See logs under `build/mutation/<target>/`. |
+| ERROR | The baseline did not pass, Gradle itself failed, or the run produced invalid or inconsistent evidence. See logs under `build/mutation/<target>/`. |
+| TIMEOUT | The run reached the mutation and then exceeded the time limit, for example because of an infinite loop. This counts as detected. If the baseline itself exceeds its limit, the task fails. |
 
-The task fails if the baseline does not pass or if any mutation ends in `ERROR` or `TIMEOUT`. Surviving mutations do not fail the build. The default timeout per Gradle run is 180 seconds; override it with `-Pmutation.timeoutSeconds=300` for slower cold builds.
+The task fails if the baseline does not pass or if any mutation ends in `ERROR`. Mutations that end in `SURVIVED` or `TIMEOUT` do not fail the build.
+
+### Time limits
+
+For each target, the plugin compiles and links the tests, runs them once without a mutation as the baseline, and then runs them once per covered mutation.
+
+| Gradle run | Default time limit |
+| --- | --- |
+| Compile and link, including the Kotlin/Native toolchain download | None |
+| Baseline | 180 seconds |
+| Each mutation | 3 × the baseline duration + 10 seconds |
+
+To use a fixed limit for the baseline and every mutation instead, pass `-Pmutation.timeoutSeconds=300`. Raise it if mutations that are only slow end in `TIMEOUT`.
 
 ### JSON report
 

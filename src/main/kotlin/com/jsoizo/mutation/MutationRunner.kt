@@ -13,6 +13,14 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.math.ceil
+import kotlin.time.Duration
+import kotlin.time.DurationUnit
+import kotlin.time.measureTimedValue
+
+private const val BASELINE_TIMEOUT_SECONDS = 180
+
+internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
 
 internal class MutationRunner {
     fun runTarget(
@@ -20,16 +28,23 @@ internal class MutationRunner {
         instrumentedBuild: File,
         output: File,
         gradleCommand: List<String>,
+        buildTaskPath: String,
         testTaskPath: String,
-        timeoutSeconds: Int,
+        timeoutSeconds: Int?,
     ): TargetResult {
         val manifest = instrumentedBuild.resolve("mutation/$target.json").toPath()
         val resultsDirectory = instrumentedBuild.resolve("test-results/${target}Test").toPath()
         val logDirectory = output.resolve(target)
-        val command = gradleCommand + listOf(testTaskPath, "--rerun")
 
         Files.deleteIfExists(manifest)
-        val baseline = runTests(command, resultsDirectory, logDirectory, 0, timeoutSeconds)
+        prepare(gradleCommand + buildTaskPath, logDirectory.resolve("build.log"))?.let { return TargetResult(it, emptyList()) }
+        val (baseline, baselineDuration) = measureTimedValue {
+            runTests(
+                gradleCommand, testTaskPath, resultsDirectory, logDirectory, 0,
+                timeoutSeconds ?: BASELINE_TIMEOUT_SECONDS,
+            )
+        }
+        val mutantTimeout = timeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
         val sites = try {
             readManifest(manifest)
         } catch (error: Exception) {
@@ -42,9 +57,11 @@ internal class MutationRunner {
         val baselineOutcome = baselineResult(baseline, sites)
         val outcomes = sites.map { mutant ->
             val outcome = when {
-                baselineOutcome.status != Status.PASSED -> Outcome(baselineOutcome.status, "baseline did not pass")
+                baselineOutcome.status != Status.PASSED -> Outcome(Status.ERROR, "baseline did not pass")
                 mutant.id in baseline.hits -> {
-                    val run = runTests(command, resultsDirectory, logDirectory, mutant.id, timeoutSeconds)
+                    val run = runTests(
+                        gradleCommand, testTaskPath, resultsDirectory, logDirectory, mutant.id, mutantTimeout,
+                    )
                     mutantResult(run, baseline, mutant.id)
                 }
                 else -> Outcome(Status.NO_COVERAGE)
@@ -59,7 +76,8 @@ internal class MutationRunner {
     }
 
     private fun baselineResult(run: TestRun, sites: List<MutationSite>): Outcome = when {
-        run.outcome.status == Status.FAILED -> run.outcome.copy(status = Status.ERROR, reason = "baseline tests failed")
+        run.outcome.status == Status.FAILED ->
+            run.outcome.copy(status = Status.ERROR, reason = run.outcome.reason ?: "baseline tests failed")
         run.outcome.status != Status.PASSED -> run.outcome
         !sites.mapTo(mutableSetOf()) { it.id }.containsAll(run.hits) ->
             run.outcome.copy(status = Status.ERROR, reason = "baseline recorded hit IDs absent from manifest")
@@ -72,8 +90,19 @@ internal class MutationRunner {
         return sites.sortedBy { it.id }
     }
 
+    private fun prepare(command: List<String>, log: File): Outcome? {
+        val failure = Outcome(Status.ERROR, log = log.path)
+        return try {
+            val exitCode = runGradle(command, log, 0, null).exitCode
+            if (exitCode == 0) null else failure.copy(reason = "preparation build failed: Gradle exited with $exitCode")
+        } catch (error: IOException) {
+            failure.copy(reason = "preparation build could not run: ${error.message}")
+        }
+    }
+
     private fun runTests(
         command: List<String>,
+        testTaskPath: String,
         resultsDirectory: Path,
         logDirectory: File,
         activeId: Int,
@@ -81,43 +110,63 @@ internal class MutationRunner {
     ): TestRun {
         val log = logDirectory.resolve("$activeId.log")
         val outcome = Outcome(Status.ERROR, log = log.path)
-        val hits = logDirectory.resolve("hits-${java.util.UUID.randomUUID()}").toPath()
-        try {
+        return try {
             xmlFiles(resultsDirectory).forEach { Files.delete(it) }
-            Files.createDirectories(logDirectory.toPath())
+            val (exitCode, hits) = runGradle(command + listOf(testTaskPath, "--rerun"), log, activeId, timeoutSeconds)
+            if (exitCode == null) {
+                return TestRun(outcome.copy(status = Status.TIMEOUT, reason = "Gradle exceeded ${timeoutSeconds}s"), hits = hits)
+            }
+            val evidence = readTestResults(resultsDirectory)
+            val failedTests = evidence.failedTests
+            val result = when {
+                exitCode == 1 && failedTests.isNotEmpty() -> outcome.copy(status = Status.FAILED, failedTests = failedTests)
+                exitCode == 1 && reportsTaskFailure(log, testTaskPath) ->
+                    outcome.copy(status = Status.FAILED, reason = "test task failed without reporting a failed test")
+                exitCode != 0 || failedTests.isNotEmpty() ->
+                    outcome.copy(reason = "Gradle exited with $exitCode, XML reported ${failedTests.size} failures")
+                evidence.tests.keys.all { it.skipped } ->
+                    outcome.copy(reason = "test result XML is missing or has no executed tests")
+                else -> outcome.copy(status = Status.PASSED)
+            }
+            TestRun(result, evidence.tests, hits)
+        } catch (error: Exception) {
+            if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
+            TestRun(outcome.copy(reason = error.message))
+        }
+    }
+
+    private fun reportsTaskFailure(log: File, taskPath: String): Boolean =
+        log.useLines { lines -> lines.any { "Execution failed for task '$taskPath'" in it } }
+
+    private fun runGradle(command: List<String>, log: File, activeId: Int, timeoutSeconds: Int?): GradleRun {
+        val hits = log.resolveSibling("hits-${java.util.UUID.randomUUID()}").toPath()
+        try {
+            Files.createDirectories(hits)
             val builder = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log)
-            Files.createDirectory(hits)
             builder.environment()["KOTLIN_MUTATION_ID"] = activeId.toString()
             builder.environment()["KOTLIN_MUTATION_HITS"] = hits.toAbsolutePath().toString()
-            val process = builder.start()
-            try {
-                if (!process.waitFor(timeoutSeconds.toLong(), TimeUnit.SECONDS)) {
-                    terminate(process)
-                    return TestRun(outcome.copy(status = Status.TIMEOUT, reason = "Gradle exceeded ${timeoutSeconds}s"))
-                }
-            } catch (interrupted: InterruptedException) {
-                terminate(process)
-                throw interrupted
-            }
-
-            val evidence = readTestResults(resultsDirectory)
-            val exitCode = process.exitValue()
-            val result = when {
-                exitCode == 0 && evidence.failedTests.isEmpty() -> outcome.copy(status = Status.PASSED)
-                exitCode == 1 && evidence.failedTests.isNotEmpty() ->
-                    outcome.copy(status = Status.FAILED, failedTests = evidence.failedTests)
-                else -> outcome.copy(reason = "Gradle exited with $exitCode, XML reported ${evidence.failedTests.size} failures")
-            }
+            val exitCode = awaitExit(builder.start(), timeoutSeconds)
             val reached = Files.newDirectoryStream(hits).use { paths ->
                 paths.map { it.fileName.toString().toInt() }.toSet()
             }
-            return TestRun(result, evidence.tests, reached)
-        } catch (error: Exception) {
-            if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
-            return TestRun(outcome.copy(reason = error.message))
+            return GradleRun(exitCode, reached)
         } finally {
             hits.toFile().deleteRecursively()
         }
+    }
+
+    private fun awaitExit(process: Process, timeoutSeconds: Int?): Int? = try {
+        when {
+            timeoutSeconds == null -> process.waitFor()
+            process.waitFor(timeoutSeconds.toLong(), TimeUnit.SECONDS) -> process.exitValue()
+            else -> {
+                terminate(process)
+                null
+            }
+        }
+    } catch (interrupted: InterruptedException) {
+        terminate(process)
+        throw interrupted
     }
 
     private fun terminate(process: Process) {
@@ -133,9 +182,6 @@ internal class MutationRunner {
     }
 
     private fun readTestResults(directory: Path): Evidence {
-        val paths = xmlFiles(directory)
-        require(paths.isNotEmpty()) { "test result XML is missing" }
-
         val parser = DocumentBuilderFactory.newDefaultInstance().apply {
             setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
             setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -146,7 +192,7 @@ internal class MutationRunner {
 
         val tests = mutableMapOf<TestCase, Int>()
         val failedTests = mutableListOf<String>()
-        for (path in paths) {
+        for (path in xmlFiles(directory)) {
             val suite = parser.parse(path.toFile()).documentElement
             val children = suite.childElements().toList()
             require(suite.tagName == "testsuite" && children.none { it.tagName == "error" || it.tagName == "failure" }) {
@@ -175,23 +221,28 @@ internal class MutationRunner {
                 "mismatched suite counts in ${path.fileName}"
             }
         }
-        require(tests.keys.any { !it.skipped }) { "no tests ran" }
         return Evidence(tests.toMap(), failedTests.sorted())
     }
 
     private fun mutantResult(run: TestRun, baseline: TestRun, activeId: Int): Outcome {
         val outcome = run.outcome
+        val inventoryChange = "test inventory differs from baseline".takeIf { run.tests != baseline.tests }
         return when {
-            outcome.status.inconclusive -> outcome
-            run.tests != baseline.tests -> outcome.copy(status = Status.ERROR, reason = "test inventory differs from baseline")
+            outcome.status == Status.ERROR -> outcome
             run.hits != setOf(activeId) -> outcome.copy(
                 status = Status.ERROR,
-                reason = "expected hit for $activeId, found ${run.hits.sorted()}",
+                reason = joinReasons(outcome.reason, "expected hit for $activeId, found ${run.hits.sorted()}"),
             )
-            outcome.status == Status.FAILED -> outcome.copy(status = Status.KILLED)
-            else -> outcome.copy(status = Status.SURVIVED)
+            outcome.status == Status.TIMEOUT -> outcome
+            else -> outcome.copy(
+                status = if (outcome.status == Status.FAILED) Status.KILLED else Status.SURVIVED,
+                reason = joinReasons(outcome.reason, inventoryChange),
+            )
         }
     }
+
+    private fun joinReasons(vararg reasons: String?): String? =
+        reasons.filterNotNull().joinToString("; ").ifEmpty { null }
 
     private fun Element.childElements(): Sequence<Element> =
         generateSequence(firstChild) { it.nextSibling }.filterIsInstance<Element>()
@@ -217,6 +268,8 @@ internal class MutationRunner {
     private data class TestCase(val className: String, val name: String, val skipped: Boolean)
 
     private data class Evidence(val tests: Map<TestCase, Int>, val failedTests: List<String>)
+
+    private data class GradleRun(val exitCode: Int?, val hits: Set<Int>)
 
     private data class TestRun(
         val outcome: Outcome,

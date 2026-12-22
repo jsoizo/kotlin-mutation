@@ -30,4 +30,14 @@ class Boundary {
     fun countsAvailableSeatsWithinTheList() {
         assertEquals(1, countAvailableSeats(listOf(true, false)))
     }
+
+    @Test
+    fun boardsEveryPassengerInGroups() {
+        assertEquals(3, boardingGroups(25))
+    }
+
+    @Test
+    fun countsStopsUntilTheLastOne() {
+        assertEquals(3, totalStopsUntil(0, 3))
+    }
 }
