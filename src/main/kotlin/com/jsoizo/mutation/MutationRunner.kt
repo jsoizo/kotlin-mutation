@@ -1,6 +1,5 @@
 package com.jsoizo.mutation
 
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.xml.sax.SAXException
 import java.io.File
@@ -60,19 +59,16 @@ internal class MutationRunner(
         }
 
         val baseline = evaluateBaseline(baselineRun, Result.success(sites.mapTo(mutableSetOf()) { it.id }))
-        val outcomes = sites.map { mutant ->
+        val outcomes = sites.map { site ->
             val verdict = when {
                 baseline !is BaselineResult.Passed -> MutationVerdict.Error("baseline did not pass")
-                mutant.id !in baseline.hits -> MutationVerdict.NoCoverage
+                site.id !in baseline.hits -> MutationVerdict.NoCoverage
                 else -> {
-                    val run = runTests(mutant.id, mutantTimeout)
-                    evaluateMutant(run, baseline, mutant.id, sitesUnchanged())
+                    val run = runTests(site.id, mutantTimeout)
+                    evaluateMutant(run, baseline, site.id, sitesUnchanged())
                 }
             }
-            Mutant(
-                mutant.id, mutant.file, mutant.line, mutant.column, mutant.endLine, mutant.endColumn,
-                mutant.mutatorName, mutant.original, mutant.replacement, verdict,
-            )
+            MutantResult(site, verdict)
         }
         return TargetResult(baseline, outcomes)
     }
@@ -116,22 +112,4 @@ internal class MutationRunner(
 
     private fun reportsTaskFailure(log: File): Boolean =
         log.useLines { lines -> lines.any { "Execution failed for task '$testTaskPath'" in it } }
-
-    @Serializable
-    private data class MutationSite(
-        val id: Int,
-        val file: String,
-        val line: Int,
-        val column: Int,
-        val endLine: Int,
-        val endColumn: Int,
-        val mutatorName: String,
-        val original: String,
-        val replacement: String,
-    ) {
-        init {
-            require(listOf(id, line, column, endLine, endColumn).all { it > 0 }) { "mutant $id has a non-positive number" }
-            require(listOf(file, mutatorName, original).none { it.isEmpty() }) { "mutant $id has an empty field" }
-        }
-    }
 }

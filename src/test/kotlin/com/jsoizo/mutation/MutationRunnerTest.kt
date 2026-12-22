@@ -57,6 +57,7 @@ class MutationRunnerTest {
             assertEquals(ReportStatus.ERROR, report.baseline.status, field)
             val reason = report.baseline.reason.orEmpty()
             assertTrue(reason.startsWith("invalid manifest:") && field in reason, reason)
+            assertTrue("'com.jsoizo.mutation.MutationRunner.MutationSite'" in reason, reason)
             assertTrue(report.mutants.isEmpty(), field)
         }
     }
@@ -286,7 +287,7 @@ class MutationRunnerTest {
         for ((build, expected) in cases) {
             val native = runTarget(build = build, baseline = "noHit")
             val output = directory.resolve("output")
-            MutationReport.write(output, directory, linkedMapOf("jvm" to jvm, "macosArm64" to native))
+            MutationReport.write(output, directory, linkedMapOf("jvm" to jvm.toReport(), "macosArm64" to native.toReport()))
 
             val cells = output.resolve("report.html").readText().substringAfter("<tbody>").substringBefore("</tbody>")
                 .split("</tr>").filter { it.isNotEmpty() }

@@ -54,22 +54,14 @@ internal sealed interface KillCause {
 
 internal data class TargetResult(
     val baseline: BaselineResult,
-    val mutants: List<Mutant>,
+    val mutants: List<MutantResult>,
     val manifestError: String? = null,
 ) {
     val failed: Boolean
         get() = baseline !is BaselineResult.Passed || mutants.any { it.verdict is MutationVerdict.Error }
 }
 
-internal data class Mutant(
-    val id: Int,
-    val file: String,
-    val line: Int,
-    val column: Int,
-    val endLine: Int,
-    val endColumn: Int,
-    val mutatorName: String,
-    val original: String,
-    val replacement: String,
+internal data class MutantResult(
+    val site: MutationSite,
     val verdict: MutationVerdict,
 )
