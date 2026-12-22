@@ -1,5 +1,7 @@
 package com.jsoizo.mutation
 
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -9,6 +11,8 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 
 internal fun compilerResource(version: String): String {
     val line = version.substringBeforeLast('.')
@@ -22,6 +26,8 @@ internal fun compilerResource(version: String): String {
 }
 
 private const val BUILD_TASK = "buildMutationTests"
+
+private fun externalSourcesFile(work: File, target: String) = work.resolve("mutation/$target-external-sources.json")
 
 class MutationPlugin : Plugin<Project> {
     private val supported = listOf("jvm", "macosArm64")
@@ -66,7 +72,7 @@ class MutationPlugin : Plugin<Project> {
         compilation.compileTaskProvider.configure { task ->
             task.dependsOn(prepare)
             task.inputs.file(compiler)
-            task.outputs.file(manifest)
+            task.outputs.files(manifest, externalSourcesFile(work, target))
             task.compilerOptions.freeCompilerArgs.addAll(
                 "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.absolutePath}",
                 "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${project.projectDir.absolutePath}",
@@ -127,11 +133,28 @@ class MutationPlugin : Plugin<Project> {
             if (project.gradle.startParameter.isOffline) add("--offline")
         }
         val runner = MutationRunner()
+        val work = output.resolve("work")
         val results = targets.associateWith { target ->
+            val externalSources = externalSourcesFile(work, target)
+            Files.deleteIfExists(externalSources.toPath())
             val result = runner.runTarget(
-                target, output.resolve("work"), output, command + "-Pmutation.target=$target",
+                target, work, output, command + "-Pmutation.target=$target",
                 project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath("${target}Test"), timeout,
             )
+            if (externalSources.isFile) {
+                val paths = try {
+                    Json.decodeFromString<List<String>>(externalSources.readText())
+                } catch (error: Exception) {
+                    if (error !is IOException && error !is SerializationException) throw error
+                    project.logger.warn("Could not read skipped $target sources from $externalSources. ${error.message}")
+                    emptyList()
+                }
+                paths.forEach { path ->
+                    project.logger.warn(
+                        "Mutation testing skipped $target source $path because it resolves outside the module directory.",
+                    )
+                }
+            }
             project.logger.lifecycle("$target baseline: ${result.baseline.status}")
             result.mutants.forEach {
                 project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
