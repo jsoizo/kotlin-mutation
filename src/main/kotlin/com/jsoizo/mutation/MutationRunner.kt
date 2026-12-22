@@ -53,7 +53,11 @@ internal class MutationRunner {
                 }
                 else -> Outcome(Status.NO_COVERAGE)
             }
-            Mutant(mutant.id, mutant.file, mutant.line, mutant.column, outcome.status, outcome.reason, outcome.log, outcome.failedTests)
+            Mutant(
+                mutant.id, mutant.file, mutant.line, mutant.column, mutant.endLine, mutant.endColumn,
+                mutant.mutatorName, mutant.original, mutant.replacement,
+                outcome.status, outcome.reason, outcome.log, outcome.failedTests,
+            )
         }
         return TargetResult(baselineOutcome, outcomes)
     }
@@ -81,17 +85,25 @@ internal class MutationRunner {
             require(record.isJsonObject) { "invalid mutant record or duplicate id" }
             val fields = record.asJsonObject
             val id = positiveInteger(fields["id"] as? JsonPrimitive)
-            val file = fields["file"] as? JsonPrimitive
+            val file = string(fields["file"] as? JsonPrimitive)
             val line = positiveInteger(fields["line"] as? JsonPrimitive)
             val column = positiveInteger(fields["column"] as? JsonPrimitive)
-            require(id != null && file != null && file.isString && file.asString.isNotEmpty() &&
-                line != null && column != null && ids.add(id)) { "invalid mutant record or duplicate id" }
-            MutationSite(id, file.asString, line, column)
+            val endLine = positiveInteger(fields["endLine"] as? JsonPrimitive)
+            val endColumn = positiveInteger(fields["endColumn"] as? JsonPrimitive)
+            val mutatorName = string(fields["mutatorName"] as? JsonPrimitive)
+            val original = string(fields["original"] as? JsonPrimitive)
+            val replacement = string(fields["replacement"] as? JsonPrimitive)
+            require(id != null && !file.isNullOrEmpty() && line != null && column != null &&
+                endLine != null && endColumn != null && !mutatorName.isNullOrEmpty() && !original.isNullOrEmpty() &&
+                replacement != null && ids.add(id)) { "invalid mutant record or duplicate id" }
+            MutationSite(id, file, line, column, endLine, endColumn, mutatorName, original, replacement)
         }.sortedBy { it.id }
     }
 
     private fun positiveInteger(value: JsonPrimitive?): Int? =
         value?.takeIf { it.isNumber }?.asString?.toIntOrNull()?.takeIf { it > 0 }
+
+    private fun string(value: JsonPrimitive?): String? = value?.takeIf { it.isString }?.asString
 
     private fun runTests(
         command: List<String>,
@@ -217,7 +229,17 @@ internal class MutationRunner {
     private fun Element.childElements(): Sequence<Element> =
         generateSequence(firstChild) { it.nextSibling }.filterIsInstance<Element>()
 
-    private data class MutationSite(val id: Int, val file: String, val line: Int, val column: Int)
+    private data class MutationSite(
+        val id: Int,
+        val file: String,
+        val line: Int,
+        val column: Int,
+        val endLine: Int,
+        val endColumn: Int,
+        val mutatorName: String,
+        val original: String,
+        val replacement: String,
+    )
 
     private data class TestCase(val className: String, val name: String, val skipped: Boolean)
 

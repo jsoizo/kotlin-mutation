@@ -52,6 +52,8 @@ publishing {
 dependencies {
     compileOnly(libs.kotlin.gradle.plugin)
     implementation(libs.gson)
+    implementation(libs.kotlinx.html)
+    testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.api)
     testRuntimeOnly(libs.junit.engine)
     testRuntimeOnly(libs.junit.launcher)
