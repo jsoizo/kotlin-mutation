@@ -43,6 +43,34 @@ class BoundaryMutationTest {
     }
 
     @Test
+    fun assignsIdsInRelativePathAndSourceOrder() {
+        val nested = directory.resolve("Ahead/Last.kt").apply {
+            parentFile.mkdirs()
+            writeText(
+                """
+                    fun first(a: Int, b: Int) = a < b
+                    fun later(a: Int, b: Int) = b < a
+                """.trimIndent(),
+            )
+        }
+        val manifest = compile(
+            common = "fun upper(a: Int, b: Int) = b < a",
+            jvm = "fun plain(a: Int, b: Int) = a < b",
+            extraSources = listOf(nested),
+        )
+
+        assertEquals(
+            listOf(
+                record(1, 1, 29, 1, 34, "a < b", "a <= b", file = "Ahead/Last.kt"),
+                record(2, 2, 29, 2, 34, "b < a", "b <= a", file = "Ahead/Last.kt"),
+                record(3, 1, 29, 1, 34, "b < a", "b <= a", file = "Common.kt"),
+                record(4, 1, 29, 1, 34, "a < b", "a <= b"),
+            ),
+            manifest,
+        )
+    }
+
+    @Test
     fun skipsCopiedExpectDefaultsEvenWhenActualSourceMatches() {
         val manifest = compile(
             common = "expect fun early(hour: Int, limit: Int, early: Boolean = hour < limit): Boolean",
@@ -97,9 +125,10 @@ class BoundaryMutationTest {
 
     private fun record(
         id: Int, line: Int, column: Int, endLine: Int, endColumn: Int, original: String, replacement: String,
+        file: String = "Jvm.kt",
     ) = buildJsonObject {
         put("id", id)
-        put("file", "Jvm.kt")
+        put("file", file)
         put("line", line)
         put("column", column)
         put("endLine", endLine)
