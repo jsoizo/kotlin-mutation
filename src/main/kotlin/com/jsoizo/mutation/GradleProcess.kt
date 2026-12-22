@@ -6,6 +6,11 @@ import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal const val ACTIVE_ID_PROPERTY = "mutation.activeId"
+internal const val HITS_PROPERTY = "mutation.hits"
+internal const val ACTIVE_ID_ENV = "KOTLIN_MUTATION_ID"
+internal const val HITS_ENV = "KOTLIN_MUTATION_HITS"
+
 internal data class GradleRun(val exitCode: Int?, val hits: Set<Int>)
 
 internal fun runGradle(
@@ -18,9 +23,10 @@ internal fun runGradle(
     val hits = log.resolveSibling("hits-${UUID.randomUUID()}").toPath()
     try {
         Files.createDirectories(hits)
-        val builder = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log)
-        builder.environment()["KOTLIN_MUTATION_ID"] = activeId.toString()
-        builder.environment()["KOTLIN_MUTATION_HITS"] = hits.toAbsolutePath().toString()
+        val properties = listOf("-P$ACTIVE_ID_PROPERTY=$activeId", "-P$HITS_PROPERTY=${hits.toAbsolutePath()}")
+        val builder = ProcessBuilder(command + properties).redirectErrorStream(true).redirectOutput(log)
+        builder.environment().remove(ACTIVE_ID_ENV)
+        builder.environment().remove(HITS_ENV)
         val exitCode = awaitExit(builder.start(), instrumentedBuild, timeoutSeconds)
         val reached = Files.newDirectoryStream(hits).use { paths ->
             paths.map { it.fileName.toString().toInt() }.toSet()

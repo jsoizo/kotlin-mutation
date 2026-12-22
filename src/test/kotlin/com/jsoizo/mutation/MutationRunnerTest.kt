@@ -307,10 +307,12 @@ internal object RunnerTestProcess {
     @JvmStatic
     fun main(args: Array<String>) {
         val directory = File(args[0])
-        val activeId = System.getenv("KOTLIN_MUTATION_ID")
-        val hitDirectory = File(System.getenv("KOTLIN_MUTATION_HITS"))
+        check(System.getenv(ACTIVE_ID_ENV) == null && System.getenv(HITS_ENV) == null)
+        val gradleArgs = args.drop(5)
+        val activeId = gradleArgs.single { it.startsWith("-P$ACTIVE_ID_PROPERTY=") }.substringAfter('=')
+        val hitDirectory = File(gradleArgs.single { it.startsWith("-P$HITS_PROPERTY=") }.substringAfter('='))
         println("ACTIVE_ID=$activeId")
-        when (val tasks = args.drop(5)) {
+        when (val tasks = gradleArgs.filterNot { it.startsWith("-P") }) {
             listOf(":shared:buildMutationTests") -> build(directory, args[1])
             listOf(":shared:jvmTest", "--rerun") ->
                 test(directory, hitDirectory, activeId, args[2 + activeId.toInt()].split('+').toSet())
