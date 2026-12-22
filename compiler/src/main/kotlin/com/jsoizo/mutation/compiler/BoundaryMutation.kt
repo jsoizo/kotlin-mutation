@@ -8,12 +8,14 @@ import kotlinx.serialization.json.put
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.ir.IrBuiltIns
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irInt
 import org.jetbrains.kotlin.ir.declarations.IrFile
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
@@ -31,6 +33,7 @@ import org.jetbrains.kotlin.ir.util.deepCopyWithSymbols
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+import org.jetbrains.kotlin.ir.visitors.acceptVoid
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.name.FqName
 
@@ -105,7 +108,6 @@ private fun findComparisons(path: String, file: IrFile, builtIns: IrBuiltIns): L
     fun IrExpression.isIntLiteral(): Boolean =
         this is IrConst && type == builtIns.intType && text()?.let(integerLiteral::matches) == true
 
-    // Default arguments of expect declarations keep offsets into the expect file
     fun IrExpression.isIntValueInSource(): Boolean =
         this is IrGetValue && isIntValueRead(builtIns.intType) &&
             text()?.removeSurrounding("`") == symbol.owner.name.asString()
@@ -126,6 +128,18 @@ private fun findComparisons(path: String, file: IrFile, builtIns: IrBuiltIns): L
         file.acceptChildrenVoid(object : IrVisitorVoid() {
             override fun visitElement(element: IrElement) {
                 element.acceptChildrenVoid(this)
+            }
+
+            override fun visitValueParameter(declaration: IrValueParameter) {
+                val default = declaration.defaultValue ?: return
+                val function = declaration.parent as? IrFunction
+                if (function?.isExpect == true) return
+
+                val sourceFunction = (function?.metadata as? FirMetadataSource.Function)?.fir
+                val sourceParameter = sourceFunction?.valueParameters?.firstOrNull { it.name == declaration.name }
+                if (sourceParameter != null && sourceParameter.defaultValue == null) return
+
+                default.acceptVoid(this)
             }
 
             override fun visitCall(expression: IrCall) {
