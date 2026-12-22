@@ -31,6 +31,9 @@ import java.nio.file.Path
 
 internal object MutationReport {
     private val json = Json { prettyPrint = true }
+    private val stylesheet by lazy {
+        checkNotNull(javaClass.getResourceAsStream("report.css")).use { it.reader().readText() }
+    }
 
     fun write(output: File, projectDir: File, targets: Map<String, TargetResult>) {
         Files.createDirectories(output.toPath())
@@ -65,7 +68,7 @@ internal object MutationReport {
                     meta(charset = "utf-8")
                     meta(name = "viewport", content = "width=device-width, initial-scale=1")
                     title("Kotlin mutation report")
-                    style { unsafe { +STYLE } }
+                    style { unsafe { +stylesheet } }
                 }
                 body {
                     h1 { +"Kotlin mutation report" }
@@ -102,6 +105,7 @@ internal object MutationReport {
                                             val status = mutant?.status?.name ?: "ABSENT"
                                             td {
                                                 span(status) { +status }
+                                                mutant?.reason?.let { p { +it } }
                                                 mutant?.failedTests.orEmpty().forEach { code { +it } }
                                             }
                                         }
@@ -149,20 +153,6 @@ internal object MutationReport {
             emptyList()
         }
     }
-
-    private const val STYLE = """
-body {margin:5vw auto;max-width:1120px;padding:0 24px;background:#f5f7fb;color:#182d45;font:16px system-ui}
-main {overflow:auto;border-radius:14px;background:white}
-table {width:100%;border-collapse:collapse;text-align:left}
-th,td {padding:18px;border-bottom:1px solid #e4eaf2}
-th {background:#1c3451;color:white}
-small,p {color:#475569}
-code {display:block;margin-top:6px;white-space:nowrap}
-span {font-size:12px;font-weight:650;padding:5px 9px;border-radius:5px;background:#e4eaf2}
-.KILLED {background:#ddf5ee;color:#006a60}
-.SURVIVED {background:#ffecdb;color:#913d17}
-.ERROR,.TIMEOUT {background:#fee2e2;color:#991b1b}
-"""
 
     private data class Mutation(
         val file: String,

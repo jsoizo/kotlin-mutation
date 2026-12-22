@@ -21,6 +21,8 @@ internal fun compilerResource(version: String): String {
     return resource
 }
 
+private const val BUILD_TASK = "buildMutationTests"
+
 class MutationPlugin : Plugin<Project> {
     private val supported = listOf("jvm", "macosArm64")
 
@@ -85,6 +87,10 @@ class MutationPlugin : Plugin<Project> {
                 else -> throw GradleException("Unsupported test task: ${task.path}")
             }
         }
+        project.tasks.register(BUILD_TASK) { task ->
+            // Mapping the provider instead would also depend on the test task itself
+            task.dependsOn(project.tasks.named("${target}Test").get().taskDependencies)
+        }
     }
 
     private fun extract(name: String, destination: File) {
@@ -104,8 +110,8 @@ class MutationPlugin : Plugin<Project> {
         require(targets.isNotEmpty() && available.containsAll(targets)) {
             "Invalid -Pmutation.targets value. Available targets: $available"
         }
-        val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").getOrElse("180").toInt()
-        require(timeout > 0) { "mutation.timeoutSeconds must be positive" }
+        val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
+        require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
         val gradle = checkNotNull(project.gradle.gradleHomeDir).resolve("bin/gradle")
         val command = buildList {
@@ -121,9 +127,9 @@ class MutationPlugin : Plugin<Project> {
         }
         val runner = MutationRunner()
         val results = targets.associateWith { target ->
-            val task = project.absoluteProjectPath("${target}Test")
             val result = runner.runTarget(
-                target, output.resolve("work"), output, command + "-Pmutation.target=$target", task, timeout
+                target, output.resolve("work"), output, command + "-Pmutation.target=$target",
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath("${target}Test"), timeout,
             )
             project.logger.lifecycle("$target baseline: ${result.baseline.status}")
             result.mutants.forEach {

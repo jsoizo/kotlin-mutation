@@ -1,0 +1,66 @@
+body {
+  margin: 5vw auto;
+  max-width: 1120px;
+  padding: 0 24px;
+  background: #f5f7fb;
+  color: #182d45;
+  font: 16px system-ui;
+}
+
+main {
+  overflow: auto;
+  border-radius: 14px;
+  background: white;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 18px;
+  border-bottom: 1px solid #e4eaf2;
+}
+
+th {
+  background: #1c3451;
+  color: white;
+}
+
+small,
+p {
+  color: #475569;
+}
+
+code {
+  display: block;
+  margin-top: 6px;
+  white-space: nowrap;
+}
+
+span {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 5px 9px;
+  border-radius: 5px;
+  background: #e4eaf2;
+}
+
+.KILLED,
+.TIMEOUT {
+  background: #ddf5ee;
+  color: #006a60;
+}
+
+.SURVIVED {
+  background: #ffecdb;
+  color: #913d17;
+}
+
+.ERROR {
+  background: #fee2e2;
+  color: #991b1b;
+}
