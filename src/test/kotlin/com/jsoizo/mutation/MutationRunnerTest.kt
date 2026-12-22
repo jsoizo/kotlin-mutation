@@ -1,5 +1,7 @@
 package com.jsoizo.mutation
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Files
@@ -268,6 +270,31 @@ class MutationRunnerTest {
         assertEquals(listOf("build", "0"), invocations())
     }
 
+    @Test
+    fun distinguishesUnavailableManifestsFromAnEmptyManifestInTheHtmlReport() {
+        val jvm = runTarget()
+        val cases = listOf(
+            "fail" to """<span class="ERROR">ERROR</span>""" +
+                "<p>Could not load the mutation manifest because the preparation build failed.</p>",
+            "emptyManifest" to """<span class="ERROR">ERROR</span><p>The mutation manifest file is invalid.</p>""",
+            "noSites" to """<span class="ABSENT">ABSENT</span>""",
+        )
+        for ((build, expected) in cases) {
+            val native = runTarget(build = build, baseline = "noHit")
+            val output = directory.resolve("output")
+            MutationReport.write(output, directory, linkedMapOf("jvm" to jvm, "macosArm64" to native))
+
+            val cells = output.resolve("report.html").readText().substringAfter("<tbody>").substringBefore("</tbody>")
+                .split("</tr>").filter { it.isNotEmpty() }
+                .map { it.substringAfterLast("<td>").substringBefore("</td>") }
+            assertEquals(List(jvm.mutants.size) { expected }, cells, build)
+
+            val report = Json.parseToJsonElement(output.resolve("report.json").readText()).jsonObject
+            val target = report.getValue("targets").jsonObject.getValue("macosArm64").jsonObject
+            assertEquals(setOf("baseline", "mutants"), target.keys, build)
+        }
+    }
+
     private fun assertMutantErrors(first: Pair<String, String>, second: Pair<String, String>) {
         val report = runTarget(first = first.first, second = second.first)
 
@@ -339,6 +366,7 @@ internal object RunnerTestProcess {
         manifest.writeText(
             when {
                 behavior == "emptyManifest" -> " \n"
+                behavior == "noSites" -> "[]"
                 behavior.startsWith("missing:") ->
                     records.replaceFirst(Regex(""",\s*"${behavior.substringAfter(':')}":(\d+|"[^"]*")"""), "")
                 else -> records
@@ -349,8 +377,8 @@ internal object RunnerTestProcess {
     private fun test(directory: File, hitDirectory: File, activeId: String, behavior: Set<String>) {
         directory.resolve("invocations.txt").appendText("$activeId\n")
         val hits = when {
-            activeId == "0" -> listOf("1", "2")
             "noHit" in behavior -> emptyList()
+            activeId == "0" -> listOf("1", "2")
             "wrongHit" in behavior -> listOf("3")
             else -> listOf(activeId)
         }

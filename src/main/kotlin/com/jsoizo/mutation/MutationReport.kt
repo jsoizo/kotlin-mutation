@@ -97,12 +97,13 @@ internal object MutationReport {
                                             small { +mutation.mutatorName }
                                             code { +"${mutants.values.first().original} → ${mutation.replacement}" }
                                         }
-                                        targets.keys.forEach { name ->
+                                        targets.forEach { (name, target) ->
                                             val mutant = mutants[name]
-                                            val status = mutant?.status?.name ?: "ABSENT"
+                                            val reason = if (mutant == null) target.manifestError else mutant.reason
+                                            val status = mutant?.status?.name ?: if (reason == null) "ABSENT" else Status.ERROR.name
                                             td {
                                                 span(status) { +status }
-                                                mutant?.reason?.let { p { +it } }
+                                                reason?.let { p { +it } }
                                                 mutant?.failedTests.orEmpty().forEach { code { +it } }
                                             }
                                         }
