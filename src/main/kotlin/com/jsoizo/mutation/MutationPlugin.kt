@@ -71,7 +71,8 @@ class MutationPlugin : Plugin<Project> {
             if (project.gradle.startParameter.isOffline) add("--offline")
         }
         val work = output.resolve("work")
-        val results = targets.associateWith { target ->
+        var failed = false
+        val reportTargets = targets.associateWith { target ->
             val externalSources = externalSourcesFile(work, target)
             Files.deleteIfExists(externalSources.toPath())
             val result = MutationRunner(
@@ -92,15 +93,17 @@ class MutationPlugin : Plugin<Project> {
                     )
                 }
             }
-            project.logger.lifecycle("$target baseline: ${result.baseline.toReport().status}")
-            result.mutants.forEach {
-                project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.verdict.toReport().status}")
+            val report = result.toReport()
+            project.logger.lifecycle("$target baseline: ${report.baseline.status}")
+            report.mutants.forEach {
+                project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
             }
-            result
+            failed = failed || result.failed
+            report
         }
-        MutationReport.write(output, project.projectDir, results)
+        MutationReport.write(output, project.projectDir, reportTargets)
         project.logger.lifecycle("Mutation report: ${output.resolve("report.html").toURI()}")
-        if (results.values.any { it.failed }) {
+        if (failed) {
             throw GradleException("Mutation testing failed. See $output/report.json")
         }
     }

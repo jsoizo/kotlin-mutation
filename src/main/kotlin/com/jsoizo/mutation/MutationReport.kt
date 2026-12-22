@@ -36,26 +36,20 @@ internal object MutationReport {
     }
 
     private val mutationOrder = compareBy(
-        Mutation::file, Mutation::line, Mutation::column, Mutation::endLine, Mutation::endColumn,
-        Mutation::mutatorName, Mutation::replacement,
+        MutationKey::file, MutationKey::line, MutationKey::column, MutationKey::endLine, MutationKey::endColumn,
+        MutationKey::mutatorName, MutationKey::replacement,
     )
 
-    fun write(output: File, projectDir: File, targets: Map<String, TargetResult>) {
+    fun write(output: File, projectDir: File, targets: Map<String, ReportTarget>) {
         Files.createDirectories(output.toPath())
-        val reportTargets = targets.mapValues { (_, result) -> result.toReport() }
-        File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, reportTargets)) + "\n")
-        File(output, "report.html").writeText(render(projectDir, reportTargets))
+        File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, targets)) + "\n")
+        File(output, "report.html").writeText(render(projectDir, targets))
     }
 
     private fun render(projectDir: File, targets: Map<String, ReportTarget>): String {
         val rows = targets.entries
             .flatMap { (name, target) -> target.mutants.map { name to it } }
-            .groupBy { (_, mutant) ->
-                Mutation(
-                    mutant.file, mutant.line, mutant.column, mutant.endLine, mutant.endColumn,
-                    mutant.mutatorName, mutant.replacement,
-                )
-            }
+            .groupBy { (_, mutant) -> mutant.mutationKey }
             .mapValues { (_, mutants) -> mutants.toMap() }
             .toList()
             .sortedWith(compareBy(mutationOrder) { (mutation, _) -> mutation })
@@ -153,7 +147,10 @@ internal object MutationReport {
         }
     }
 
-    private data class Mutation(
+    private val ReportMutant.mutationKey: MutationKey
+        get() = MutationKey(file, line, column, endLine, endColumn, mutatorName, replacement)
+
+    private data class MutationKey(
         val file: String,
         val line: Int,
         val column: Int,
