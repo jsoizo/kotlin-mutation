@@ -31,10 +31,11 @@ internal class MutationRunner {
         val logDirectory = output.resolve(target)
 
         Files.deleteIfExists(manifest)
-        prepare(gradleCommand + buildTaskPath, logDirectory.resolve("build.log"))?.let { return TargetResult(it, emptyList()) }
+        prepare(gradleCommand + buildTaskPath, instrumentedBuild, logDirectory.resolve("build.log"))
+            ?.let { return TargetResult(it, emptyList()) }
         val (baseline, baselineDuration) = measureTimedValue {
             runTests(
-                gradleCommand, testTaskPath, resultsDirectory, logDirectory, 0,
+                gradleCommand, testTaskPath, instrumentedBuild, resultsDirectory, logDirectory, 0,
                 timeoutSeconds ?: BASELINE_TIMEOUT_SECONDS,
             )
         }
@@ -48,15 +49,28 @@ internal class MutationRunner {
             } else baselineResult(baseline, emptyList())
             return TargetResult(outcome, emptyList())
         }
+        fun sitesUnchanged(): Boolean = try {
+            readManifest(manifest) == sites
+        } catch (error: Exception) {
+            if (error !is IOException && error !is IllegalArgumentException) throw error
+            false
+        }
+
         val baselineOutcome = baselineResult(baseline, sites)
         val outcomes = sites.map { mutant ->
             val outcome = when {
                 baselineOutcome.status != Status.PASSED -> Outcome(Status.ERROR, "baseline did not pass")
                 mutant.id in baseline.hits -> {
                     val run = runTests(
-                        gradleCommand, testTaskPath, resultsDirectory, logDirectory, mutant.id, mutantTimeout,
+                        gradleCommand, testTaskPath, instrumentedBuild, resultsDirectory, logDirectory, mutant.id,
+                        mutantTimeout,
                     )
-                    mutantResult(run, baseline, mutant.id)
+                    // Each Gradle run recompiles edited sources, which can give this ID to another mutation
+                    val outcome = mutantResult(run, baseline, mutant.id)
+                    if (sitesUnchanged()) outcome else outcome.copy(
+                        status = Status.ERROR,
+                        reason = joinReasons(outcome.reason, "mutation sites changed after the baseline"),
+                    )
                 }
                 else -> Outcome(Status.NO_COVERAGE)
             }
@@ -84,10 +98,10 @@ internal class MutationRunner {
         return sites.sortedBy { it.id }
     }
 
-    private fun prepare(command: List<String>, log: File): Outcome? {
+    private fun prepare(command: List<String>, instrumentedBuild: File, log: File): Outcome? {
         val failure = Outcome(Status.ERROR, log = log.path)
         return try {
-            val exitCode = runGradle(command, log, 0, null).exitCode
+            val exitCode = runGradle(command, instrumentedBuild, log, 0, null).exitCode
             if (exitCode == 0) null else failure.copy(reason = "preparation build failed: Gradle exited with $exitCode")
         } catch (error: IOException) {
             failure.copy(reason = "preparation build could not run: ${error.message}")
@@ -97,6 +111,7 @@ internal class MutationRunner {
     private fun runTests(
         command: List<String>,
         testTaskPath: String,
+        instrumentedBuild: File,
         resultsDirectory: Path,
         logDirectory: File,
         activeId: Int,
@@ -106,7 +121,8 @@ internal class MutationRunner {
         val outcome = Outcome(Status.ERROR, log = log.path)
         return try {
             deleteTestResults(resultsDirectory)
-            val (exitCode, hits) = runGradle(command + listOf(testTaskPath, "--rerun"), log, activeId, timeoutSeconds)
+            val (exitCode, hits) =
+                runGradle(command + listOf(testTaskPath, "--rerun"), instrumentedBuild, log, activeId, timeoutSeconds)
             if (exitCode == null) {
                 return TestRun(outcome.copy(status = Status.TIMEOUT, reason = "Gradle exceeded ${timeoutSeconds}s"), hits = hits)
             }
