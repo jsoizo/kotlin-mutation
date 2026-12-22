@@ -1,1 +1,1 @@
-sculpin.compiler.SculpinCompilerPluginRegistrar
+com.jsoizo.mutation.compiler.MutationCompilerPluginRegistrar

@@ -1,4 +1,4 @@
-package io.github.jsoizo.mutation
+package com.jsoizo.mutation
 
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser

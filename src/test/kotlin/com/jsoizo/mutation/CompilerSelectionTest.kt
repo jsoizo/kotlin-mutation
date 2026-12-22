@@ -1,4 +1,4 @@
-package io.github.jsoizo.mutation
+package com.jsoizo.mutation
 
 import org.gradle.api.GradleException
 import org.junit.jupiter.api.Assertions.assertEquals

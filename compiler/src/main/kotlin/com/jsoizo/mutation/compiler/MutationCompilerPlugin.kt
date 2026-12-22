@@ -1,6 +1,6 @@
 @file:OptIn(org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi::class)
 
-package sculpin.compiler
+package com.jsoizo.mutation.compiler
 
 import java.io.File
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
@@ -12,17 +12,17 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 
-private const val SCULPIN_PLUGIN_ID = "sculpin"
-private val manifestPath = CompilerConfigurationKey.create<File>("Sculpin manifest path")
-private val sourceRootPath = CompilerConfigurationKey.create<File>("Sculpin source root")
-private val toolsRootPath = CompilerConfigurationKey.create<File>("Sculpin tools root")
+private const val PLUGIN_ID = "com.jsoizo.kotlin-mutation"
+private val manifestPath = CompilerConfigurationKey.create<File>("Kotlin Mutation manifest path")
+private val sourceRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation source root")
+private val toolsRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation tools root")
 
-class SculpinCommandLineProcessor : CommandLineProcessor {
-    override val pluginId = SCULPIN_PLUGIN_ID
+class MutationCommandLineProcessor : CommandLineProcessor {
+    override val pluginId = PLUGIN_ID
     override val pluginOptions = listOf(
         CliOption("manifest", "<absolute path>", "Output path for the mutation manifest", required = true),
         CliOption("sourceRoot", "<absolute path>", "Project directory used to compute relative source paths", required = true),
-        CliOption("toolsRoot", "<absolute path>", "Directory of Sculpin support sources to exclude", required = false),
+        CliOption("toolsRoot", "<absolute path>", "Directory of Kotlin Mutation support sources to exclude", required = false),
     )
 
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
@@ -30,18 +30,18 @@ class SculpinCommandLineProcessor : CommandLineProcessor {
             "manifest" -> manifestPath
             "sourceRoot" -> sourceRootPath
             "toolsRoot" -> toolsRootPath
-            else -> throw CliOptionProcessingException("Unknown Sculpin option: ${option.optionName}")
+            else -> throw CliOptionProcessingException("Unknown Kotlin Mutation option: ${option.optionName}")
         }
         val file = File(value)
         if (!file.isAbsolute) {
-            throw CliOptionProcessingException("Sculpin ${option.optionName} path must be absolute: $value")
+            throw CliOptionProcessingException("Kotlin Mutation ${option.optionName} path must be absolute: $value")
         }
         configuration.put(key, file)
     }
 }
 
-class SculpinCompilerPluginRegistrar : CompilerPluginRegistrar() {
-    override val pluginId = SCULPIN_PLUGIN_ID
+class MutationCompilerPluginRegistrar : CompilerPluginRegistrar() {
+    override val pluginId = PLUGIN_ID
     override val supportsK2 = true
 
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {

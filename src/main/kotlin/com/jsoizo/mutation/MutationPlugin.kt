@@ -1,4 +1,4 @@
-package io.github.jsoizo.mutation
+package com.jsoizo.mutation
 
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -14,7 +14,7 @@ internal fun compilerResource(version: String): String {
     val line = version.substringBeforeLast('.')
     val resource = "compiler-$line.jar"
     if (!Regex("""\d+\.\d+\.\d+""").matches(version) ||
-        MutationPlugin::class.java.getResource("/sculpin/$resource") == null
+        MutationPlugin::class.java.getResource("/com/jsoizo/mutation/$resource") == null
     ) {
         throw GradleException("Unsupported Kotlin version $version. Use a stable release from a supported Kotlin minor version.")
     }
@@ -66,9 +66,9 @@ class MutationPlugin : Plugin<Project> {
             task.inputs.file(compiler)
             task.outputs.file(manifest)
             task.compilerOptions.freeCompilerArgs.addAll(
-                "-Xplugin=${compiler.absolutePath}", "-P", "plugin:sculpin:manifest=${manifest.absolutePath}",
-                "-P", "plugin:sculpin:sourceRoot=${project.projectDir.absolutePath}",
-                "-P", "plugin:sculpin:toolsRoot=${tools.absolutePath}",
+                "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.absolutePath}",
+                "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${project.projectDir.absolutePath}",
+                "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
             )
         }
         project.tasks.named("${target}Test", AbstractTestTask::class.java).configure { task ->
@@ -89,7 +89,7 @@ class MutationPlugin : Plugin<Project> {
 
     private fun extract(name: String, destination: File) {
         destination.parentFile.mkdirs()
-        val resource = checkNotNull(javaClass.getResourceAsStream("/sculpin/$name"))
+        val resource = checkNotNull(javaClass.getResourceAsStream("/com/jsoizo/mutation/$name"))
         resource.use { input -> destination.outputStream().use { input.copyTo(it) } }
     }
 

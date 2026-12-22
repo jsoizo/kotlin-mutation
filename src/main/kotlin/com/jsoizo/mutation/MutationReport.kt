@@ -1,4 +1,4 @@
-package io.github.jsoizo.mutation
+package com.jsoizo.mutation
 
 import com.google.gson.GsonBuilder
 import java.io.File

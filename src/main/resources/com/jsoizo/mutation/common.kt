@@ -1,4 +1,4 @@
-package sculpin
+package com.jsoizo.mutation.runtime
 
 internal expect fun environment(name: String): String
 internal expect fun recordHit(id: Int)

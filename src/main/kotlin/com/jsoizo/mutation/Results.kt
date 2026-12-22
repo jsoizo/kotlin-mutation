@@ -1,4 +1,4 @@
-package io.github.jsoizo.mutation
+package com.jsoizo.mutation
 
 internal enum class Status {
     PASSED, FAILED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT;
