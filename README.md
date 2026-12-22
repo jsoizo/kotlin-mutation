@@ -24,6 +24,8 @@ This preview is not published to a remote repository yet, so build and install i
 | 2.4 | 2.4.10 (Gradle 9.9.4), 2.4.21 (Gradle 9.9.4) |
 | 2.5 | 2.5.0 (Gradle 9.9.4) |
 
+CI runs every pair on the JVM, and 2.3.21, 2.4.21, and 2.5.0 on macOS Arm64.
+
 Other patch releases in these lines use the same compiler plugin as the tested versions, but are untested. To run the sample in this repository against a specific Kotlin patch version, pass `-Psample.kotlinVersion=2.4.10` to `./gradlew testMutant`.
 
 1. In this repository, run `./gradlew publishToMavenLocal`.

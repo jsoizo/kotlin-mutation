@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     `java-gradle-plugin`
@@ -74,5 +76,31 @@ tasks.register<Exec>("testMutant") {
     if (gradle.startParameter.isOffline) args("--offline")
     listOf("mutation.targets", "mutation.timeoutSeconds", "sample.kotlinVersion").forEach { key ->
         providers.gradleProperty(key).orNull?.let { args("-P$key=$it") }
+    }
+}
+
+tasks.register("checkSample") {
+    group = "verification"
+    description = "Run the KMP sample and compare its mutation results with sample/expected-results.txt."
+    dependsOn("testMutant")
+    val expectedFile = file("sample/expected-results.txt")
+    val reportFile = file("sample/build/mutation/report.json")
+    val requested = providers.gradleProperty("mutation.targets").orNull?.split(',')?.map(String::trim)
+    doLast {
+        val results = (JsonSlurper().parse(reportFile) as Map<*, *>)["targets"] as Map<*, *>
+        val actual = results.flatMap { (target, result) ->
+            ((result as Map<*, *>)["mutants"] as List<*>).map { mutant ->
+                val fields = mutant as Map<*, *>
+                "$target ${fields["file"]}:${fields["line"]}:${fields["column"]} ${fields["status"]}"
+            }
+        }.sorted()
+        val targets = requested ?: results.keys
+        val expected = expectedFile.readLines().filter { it.substringBefore(' ') in targets }.sorted()
+        if (actual.isEmpty() || actual != expected) {
+            throw GradleException(
+                (listOf("Sample results differ from $expectedFile", "Expected:") + expected + "Actual:" + actual)
+                    .joinToString("\n")
+            )
+        }
     }
 }

@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  jvm:
+    name: JVM (Kotlin ${{ matrix.kotlin }}, Gradle ${{ matrix.gradle }}, JDK ${{ matrix.java }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # Keep in sync with README.md. Compiler APIs change between x.y.10 and x.y.20, so each line needs both sides
+      matrix:
+        include:
+          - { kotlin: 2.3.10, gradle: 9.9.4, java: 25 }
+          - { kotlin: 2.3.21, gradle: 9.3.0, java: 25 }
+          - { kotlin: 2.4.10, gradle: 9.9.4, java: 25 }
+          - { kotlin: 2.4.21, gradle: 9.9.4, java: 25 }
+          - { kotlin: 2.5.0, gradle: 9.9.4, java: 25 }
+          - { kotlin: 2.5.0, gradle: 9.9.4, java: 17 }
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ matrix.gradle }}
+          cache-provider: basic
+
+      - name: Run unit tests and check the JVM sample
+        run: gradle test checkSample -Pmutation.targets=jvm -Psample.kotlinVersion=${{ matrix.kotlin }}
+
+  macos:
+    name: macOS Arm64 (Kotlin ${{ matrix.kotlin }}, Gradle ${{ matrix.gradle }})
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      # The JVM job already loads the same compiler plugin JARs on the older patch releases
+      matrix:
+        include:
+          - { kotlin: 2.3.21, gradle: 9.3.0 }
+          - { kotlin: 2.4.21, gradle: 9.9.4 }
+          - { kotlin: 2.5.0, gradle: 9.9.4 }
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ matrix.gradle }}
+          cache-provider: basic
+
+      - name: Cache Kotlin/Native dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ matrix.kotlin }}
+
+      # The first run downloads and warms up the Kotlin/Native toolchain
+      - name: Check the JVM and macOS sample
+        run: gradle checkSample -Pmutation.targets=jvm,macosArm64 -Pmutation.timeoutSeconds=600 -Psample.kotlinVersion=${{ matrix.kotlin }}
