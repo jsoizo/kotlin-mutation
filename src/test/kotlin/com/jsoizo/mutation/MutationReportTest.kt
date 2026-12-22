@@ -87,14 +87,14 @@ class MutationReportTest {
     }
 
     @Test
-    fun separatesMutantsThatStartAtTheSamePosition() {
+    fun groupsByPositionRangeOperatorAndReplacementAcrossTargets() {
         File(directory, "Logic.kt").writeText("a ?: b ?: c\n")
         val failedTests = listOf("Boundary.equal")
         fun mutant(
             id: Int, endColumn: Int, mutatorName: String, original: String, replacement: String,
             verdict: MutationVerdict, endLine: Int = 1,
         ) = Mutant(id, "Logic.kt", 1, 1, endLine, endColumn, mutatorName, original, replacement, verdict)
-        val targets = mapOf(
+        val targets = linkedMapOf(
             "jvm" to TargetResult(
                 BaselineResult.Passed("jvm/0.log", tests, setOf(1, 2, 3, 5)),
                 listOf(
@@ -111,17 +111,24 @@ class MutationReportTest {
                     mutant(4, 7, "<NULL>", "a ?: b", "b", MutationVerdict.NoCoverage),
                 ),
             ),
+            "native" to TargetResult(
+                BaselineResult.Passed("native/0.log", tests, emptySet()),
+                listOf(mutant(8, 7, "LogicalOperator", "(a ?: b)", "b", MutationVerdict.NoCoverage)),
+            ),
         )
 
         MutationReport.write(directory, directory, targets)
 
         val html = File(directory, "report.html").readText()
-        fun row(mutatorName: String, change: String, status: ReportStatus, details: String = "") =
+        fun row(
+            mutatorName: String, change: String, status: ReportStatus, details: String = "", nativeStatus: String = "ABSENT",
+        ) =
             "<tr><td><small>Logic.kt:1:1</small><code>a ?: b ?: c</code><small>$mutatorName</small><code>$change</code></td>" +
-                """<td><span class="$status">$status</span>$details</td></tr>"""
+                """<td><span class="$status">$status</span>$details</td>""" +
+                """<td><span class="$nativeStatus">$nativeStatus</span></td></tr>"""
         val rows = listOf(
             row("&lt;NULL&gt;", "a ?: b → b", ReportStatus.NO_COVERAGE),
-            row("LogicalOperator", "a ?: b → b", ReportStatus.SURVIVED),
+            row("LogicalOperator", "a ?: b → b", ReportStatus.SURVIVED, nativeStatus = "NO_COVERAGE"),
             row("LogicalOperator", "a ?: b ?: c → b", ReportStatus.KILLED, "<code>Boundary.equal</code>"),
             row("LogicalOperator", "a ?: b ?: c → c", ReportStatus.KILLED, "<code>Boundary.equal</code>"),
             row("LogicalOperator", "a ?:\nb → b", ReportStatus.TIMEOUT, "<p>Gradle exceeded 3s</p>"),
