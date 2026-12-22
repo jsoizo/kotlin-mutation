@@ -29,8 +29,9 @@ tasks.named<Test>("jvmTest") {
         "reset-environment" -> doFirst { setEnvironment(System.getenv()) }
         "post-test-failure" -> {
             val baselineCompleted = layout.projectDirectory.file("build/mutation/post-test-baseline").asFile
+            val postTestRun = providers.gradleProperty("integration.postTestRun").get()
             doLast {
-                check(baselineCompleted.createNewFile()) { "Fixture post-test action failed" }
+                check(baselineCompleted.createNewFile()) { "Fixture post-test action failed ($postTestRun)" }
             }
         }
         "cross-target" -> dependsOn("compileKotlinMacosArm64")

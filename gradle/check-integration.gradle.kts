@@ -1,5 +1,6 @@
 import groovy.json.JsonSlurper
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
@@ -74,7 +75,12 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
 
         fun verifyScenario(scenario: String, expectedStatuses: List<String>) {
             Files.deleteIfExists(reportFile.toPath())
-            if (scenario == "post-test-failure") Files.deleteIfExists(output.resolve("post-test-baseline").toPath())
+            val postTestRun = if (scenario == "post-test-failure") {
+                Files.deleteIfExists(output.resolve("post-test-baseline").toPath())
+                UUID.randomUUID().toString()
+            } else {
+                null
+            }
             val log = fixture.resolve("build/$scenario.log")
             log.parentFile.mkdirs()
             fun requireOutcome(condition: Boolean, mismatch: () -> String) {
@@ -92,6 +98,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     )
                     if (offline) args("--offline")
                     if (scenario == "timeout") args("-Pmutation.timeoutSeconds=20")
+                    postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
                     environment("MUTATION_FIXTURE_VALUE", "environment value")
                     standardOutput = childOutput
@@ -114,6 +121,19 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             }
             val expressions = listOf("value < 10", "age < 12", "temperature < 15")
             val expected = expressions.zip(expectedStatuses).toMap()
+            if (postTestRun != null) {
+                val expectedActionFailures = expected.filterValues { it == "ERROR" }.keys
+                val actionFailures = mutants.filter { it["original"] in expectedActionFailures }
+                val logs = actionFailures.mapNotNull { (it["log"] as? String)?.let(::File) }.toSet()
+                val message = "Fixture post-test action failed ($postTestRun)"
+                requireOutcome(
+                    logs.size == expectedActionFailures.size &&
+                        actionFailures.all { it["failedTests"] == null } &&
+                        logs.all { it.isFile && it.useLines { lines -> lines.any { line -> message in line } } },
+                ) {
+                    "$scenario expected each covered mutant to reach the failing post-test action after passing its tests. Got $actionFailures."
+                }
+            }
             val actual = mutants.associate { it["original"] to it["status"] }
             requireOutcome(mutants.size == expected.size && actual == expected &&
                 mutants.all { it["file"] == "src/commonMain/kotlin/Limits.kt" }) {
