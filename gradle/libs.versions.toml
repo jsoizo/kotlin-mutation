@@ -9,7 +9,6 @@ kotlinx-serialization = "1.10.0"
 mutation = "0.1.0-SNAPSHOT"
 
 [libraries]
-gson = { module = "com.google.code.gson:gson", version = "2.15.0" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -22,5 +21,6 @@ junit-launcher = { module = "org.junit.platform:junit-platform-launcher", versio
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 mutation = { id = "com.jsoizo.kotlin-mutation", version.ref = "mutation" }

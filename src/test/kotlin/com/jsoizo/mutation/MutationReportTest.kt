@@ -1,6 +1,6 @@
 package com.jsoizo.mutation
 
-import com.google.gson.JsonParser
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.test.Test
@@ -38,7 +38,7 @@ class MutationReportTest {
         MutationReport.write(output, directory, targets)
 
         val report = File(output, "report.json").readText()
-        val expected = JsonParser.parseString(
+        val expected = Json.parseToJsonElement(
             """
             {
               "schemaVersion": 1,
@@ -64,7 +64,7 @@ class MutationReportTest {
             }
             """.trimIndent(),
         )
-        assertEquals(expected, JsonParser.parseString(report))
+        assertEquals(expected, Json.parseToJsonElement(report))
         assertTrue(report.endsWith("\n"))
 
         val html = File(output, "report.html").readText()

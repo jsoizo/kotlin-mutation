@@ -1,6 +1,5 @@
 package com.jsoizo.mutation
 
-import com.google.gson.GsonBuilder
 import kotlinx.html.FlowOrPhrasingContent
 import kotlinx.html.body
 import kotlinx.html.code
@@ -23,6 +22,7 @@ import kotlinx.html.thead
 import kotlinx.html.title
 import kotlinx.html.tr
 import kotlinx.html.unsafe
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -30,11 +30,11 @@ import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 internal object MutationReport {
-    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+    private val json = Json { prettyPrint = true }
 
     fun write(output: File, projectDir: File, targets: Map<String, TargetResult>) {
         Files.createDirectories(output.toPath())
-        File(output, "report.json").writeText(gson.toJson(mapOf("schemaVersion" to 1, "targets" to targets)) + "\n")
+        File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, targets)) + "\n")
         File(output, "report.html").writeText(render(projectDir, targets))
     }
 
