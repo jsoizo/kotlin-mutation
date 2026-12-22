@@ -45,10 +45,27 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ matrix.gradle }}
-          cache-provider: basic
+          # Its basic cache uses one key for the whole matrix, so only one Kotlin version would be cached
+          cache-disabled: true
+
+      - name: Restore Gradle dependencies
+        id: gradle-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.gradle }}-${{ matrix.kotlin }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.gradle }}-${{ matrix.kotlin }}-
 
       - name: Run unit tests and check the JVM sample
         run: gradle test checkSample -Pmutation.targets=jvm -Psample.kotlinVersion=${{ matrix.kotlin }}
+
+      # Pull requests can read caches saved on main, but caches they save are not shared
+      - name: Save Gradle dependencies
+        if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.gradle/caches
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   macos:
     name: macOS Arm64 (Kotlin ${{ matrix.kotlin }}, Gradle ${{ matrix.gradle }})
@@ -79,10 +96,20 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ matrix.gradle }}
-          cache-provider: basic
+          # Its basic cache uses one key for the whole matrix, so only one Kotlin version would be cached
+          cache-disabled: true
 
-      - name: Cache Kotlin/Native dependencies
-        uses: actions/cache@v6
+      - name: Restore Gradle dependencies
+        id: gradle-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.gradle }}-${{ matrix.kotlin }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.gradle }}-${{ matrix.kotlin }}-
+
+      - name: Restore Kotlin/Native toolchain
+        id: konan-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ matrix.kotlin }}
@@ -90,3 +117,17 @@ jobs:
       # The first run downloads and warms up the Kotlin/Native toolchain
       - name: Check the JVM and macOS sample
         run: gradle checkSample -Pmutation.targets=jvm,macosArm64 -Pmutation.timeoutSeconds=600 -Psample.kotlinVersion=${{ matrix.kotlin }}
+
+      - name: Save Gradle dependencies
+        if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.gradle/caches
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+      - name: Save Kotlin/Native toolchain
+        if: github.ref == 'refs/heads/main' && steps.konan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan-cache.outputs.cache-primary-key }}
