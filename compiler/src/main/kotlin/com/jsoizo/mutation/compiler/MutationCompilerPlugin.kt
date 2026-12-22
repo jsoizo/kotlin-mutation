@@ -48,6 +48,6 @@ class MutationCompilerPluginRegistrar : CompilerPluginRegistrar() {
         val manifest = configuration.get(manifestPath) ?: return
         val sourceRoot = configuration.getNotNull(sourceRootPath)
         val toolsRoot = configuration.get(toolsRootPath)
-        IrGenerationExtension.registerExtension(BoundaryMutation(manifest, sourceRoot, toolsRoot))
+        IrGenerationExtension.registerExtension(MutationIrExtension(manifest, sourceRoot, toolsRoot))
     }
 }
