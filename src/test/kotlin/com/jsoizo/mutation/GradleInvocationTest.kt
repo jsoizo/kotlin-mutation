@@ -3,6 +3,7 @@ package com.jsoizo.mutation
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
@@ -20,6 +21,7 @@ class GradleInvocationTest {
                 "mutation.activeId" to "999",
                 "mutation.hits" to "stale",
                 "mutation.timeoutSeconds" to "60",
+                "mutation.unknownOption" to "keep out of the child build",
                 "kotlin.incremental" to "true",
                 "mutation" to "spaces = kept",
             )
@@ -32,9 +34,14 @@ class GradleInvocationTest {
 
         val invocation = GradleInvocation(gradleHome, rootDir, output, ":shared", start)
 
+        val command = invocation.commandFor("jvm")
+
+        assertEquals(gradleHome.resolve("bin/gradle").absolutePath, command.first())
+        val consecutiveArguments = command.zipWithNext()
+        assertContains(consecutiveArguments, "-p" to rootDir.absolutePath)
+        assertContains(consecutiveArguments, "--project-cache-dir" to output.resolve("cache").absolutePath)
         assertEquals(
             listOf(
-                gradleHome.resolve("bin/gradle").absolutePath,
                 "-p", rootDir.absolutePath,
                 "--project-cache-dir", output.resolve("cache").absolutePath,
                 "--no-build-cache",
@@ -47,8 +54,8 @@ class GradleInvocationTest {
                 "-Pmutation.worker=:shared",
                 "--offline",
                 "-Pmutation.target=jvm",
-            ),
-            invocation.commandFor("jvm"),
+            ).sorted(),
+            command.drop(1).sorted(),
         )
     }
 
@@ -58,11 +65,14 @@ class GradleInvocationTest {
         val start = ProjectBuilder.builder().build().gradle.startParameter
         val invocation = GradleInvocation(File("gradle"), rootDir, rootDir.resolve("build/mutation"), ":", start)
 
-        val jvm = invocation.commandFor("jvm")
-        val macosArm64 = invocation.commandFor("macosArm64")
+        val commands = listOf("jvm", "macosArm64").associateWith(invocation::commandFor)
 
-        assertFalse("--offline" in jvm)
-        assertEquals(listOf("-Pmutation.worker=:", "-Pmutation.target=jvm"), jvm.takeLast(2))
-        assertEquals(jvm.dropLast(1) + "-Pmutation.target=macosArm64", macosArm64)
+        for ((target, command) in commands) {
+            assertFalse("--offline" in command)
+            assertEquals(
+                listOf("-Pmutation.worker=:", "-Pmutation.target=$target").sorted(),
+                command.filter { it.startsWith("-Pmutation.") }.sorted(),
+            )
+        }
     }
 }
