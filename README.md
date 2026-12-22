@@ -54,21 +54,39 @@ Other patch releases in these lines use the same compiler plugin as the tested v
 
 ## Read the results
 
+Each row in `report.html` is one mutation. It shows the source location and line, the mutation operator, the change as `original → replacement`, and the status for each target. Different mutations at the same location get separate rows.
+
 | Status | Meaning |
 | --- | --- |
 | KILLED | At least one test failed under the mutation. The report lists the failing tests. |
 | SURVIVED | All tests passed despite the mutation. |
 | NO_COVERAGE | The baseline run never executed this comparison. |
-| ABSENT | This target's manifest has no mutation at this source location. |
+| ABSENT | This target's manifest does not contain this mutation. |
 | ERROR | The baseline failed or the run produced invalid or inconsistent evidence. See logs under `build/mutation/<target>/`. |
 | TIMEOUT | A baseline or mutant Gradle run exceeded the timeout. See logs under `build/mutation/<target>/`. |
 
 The task fails if the baseline does not pass or if any mutation ends in `ERROR` or `TIMEOUT`. Surviving mutations do not fail the build. The default timeout per Gradle run is 180 seconds; override it with `-Pmutation.timeoutSeconds=300` for slower cold builds.
 
+### JSON report
+
+`report.json` has a top-level `schemaVersion`, currently `1`, and a `targets` object. Each target has its `baseline` result and a `mutants` array. Each mutant has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Number of the mutant within this target. The same mutation can have a different `id` on another target. |
+| `file` | Source file path, relative to the module directory. |
+| `line`, `column` | Start of the mutated expression, counted from 1. |
+| `endLine`, `endColumn` | End of the mutated expression, counted from 1. `endColumn` is exclusive: it is the column just after the last character. |
+| `mutatorName` | Mutation operator category, such as `EqualityOperator`. Names follow [Stryker](https://stryker-mutator.io/docs/mutation-testing-elements/supported-mutators/) where it has a matching category. |
+| `original`, `replacement` | Full source text of the expression before and after the mutation, such as `a < b` and `a <= b`. |
+| `status` | One of the statuses above, except `ABSENT`, which appears only in `report.html`. |
+| `reason`, `log`, `failedTests` | Details of the run. Each field is omitted when it does not apply. |
+
 ## Current limitations
 
 - Supports only the `jvm` and `macosArm64` targets.
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
+- Skips such comparisons in default arguments of `expect` declarations.
 - Runs the standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` session at a time per checkout.
 

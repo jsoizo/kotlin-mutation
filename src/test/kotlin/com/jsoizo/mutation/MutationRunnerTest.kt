@@ -1,12 +1,12 @@
 package com.jsoizo.mutation
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import kotlin.system.exitProcess
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MutationRunnerTest {
     @TempDir
@@ -23,6 +23,33 @@ class MutationRunnerTest {
         assertEquals(listOf("0", "1", "2"), invocations())
         assertTrue(File(requireNotNull(report.mutants[0].log)).readText().contains("ACTIVE_ID=1"))
         assertFalse(directory.resolve("output/jvm/3.log").exists())
+    }
+
+    @Test
+    fun carriesMutationDetailsForMutantsAtTheSamePosition() {
+        val mutants = runTarget("normal").mutants
+
+        assertEquals(
+            listOf(
+                Mutant(
+                    1, "Logic.kt", 1, 5, 1, 10, "EqualityOperator", "a < b", "a <= b", Status.KILLED,
+                    log = mutants[0].log, failedTests = listOf("Boundary.equal"),
+                ),
+                Mutant(2, "Logic.kt", 1, 5, 2, 4, "BlockStatement", "a < b\n+ c", "", Status.SURVIVED, log = mutants[1].log),
+            ),
+            mutants.take(2),
+        )
+    }
+
+    @Test
+    fun rejectsManifestRecordsMissingAMutationField() {
+        for (field in listOf("endLine", "endColumn", "mutatorName", "original", "replacement")) {
+            val report = runTarget("missing:$field")
+
+            assertEquals(Status.ERROR, report.baseline.status, field)
+            assertEquals("invalid manifest: invalid mutant record or duplicate id", report.baseline.reason, field)
+            assertTrue(report.mutants.isEmpty(), field)
+        }
     }
 
     @Test
@@ -118,14 +145,22 @@ internal object RunnerTestProcess {
         if (activeId == "0") {
             val manifest = directory.resolve("mutation/jvm.json")
             manifest.parentFile.mkdirs()
+            val records = """
+                [
+                    {"id":3,"file":"Logic.kt","line":3,"column":5,"endLine":3,"endColumn":10,
+                     "mutatorName":"EqualityOperator","original":"c < d","replacement":"c <= d"},
+                    {"id":1,"file":"Logic.kt","line":1,"column":5,"endLine":1,"endColumn":10,
+                     "mutatorName":"EqualityOperator","original":"a < b","replacement":"a <= b"},
+                    {"id":2,"file":"Logic.kt","line":1,"column":5,"endLine":2,"endColumn":4,
+                     "mutatorName":"BlockStatement","original":"a < b\n+ c","replacement":""}
+                ]
+            """.trimIndent()
             manifest.writeText(
-                if (scenario == "emptyManifest") " \n" else """
-                    [
-                        {"id":3,"file":"Logic.kt","line":3,"column":5},
-                        {"id":1,"file":"Logic.kt","line":1,"column":5},
-                        {"id":2,"file":"Logic.kt","line":2,"column":5}
-                    ]
-                """.trimIndent(),
+                when {
+                    scenario == "emptyManifest" -> " \n"
+                    scenario.startsWith("missing:") -> records.replaceFirst("\"${scenario.substringAfter(':')}\"", "\"other\"")
+                    else -> records
+                },
             )
         }
         val xml = directory.resolve("test-results/jvmTest/TEST-Boundary.xml")

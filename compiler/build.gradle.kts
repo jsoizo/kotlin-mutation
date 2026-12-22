@@ -10,15 +10,42 @@ java {
 }
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 
+val bundled = configurations.create("bundled") {
+    isTransitive = false
+    isCanBeConsumed = false
+}
+configurations.compileOnly { extendsFrom(bundled) }
+configurations.testImplementation { extendsFrom(bundled) }
+
 dependencies {
+    bundled(libs.kotlinx.serialization.core)
+    bundled(libs.kotlinx.serialization.json)
     compileOnly(libs.kotlin.compiler)
+    testImplementation(libs.kotlin.compiler)
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.junit.api)
+    testRuntimeOnly(libs.junit.engine)
+    testRuntimeOnly(libs.junit.launcher)
 }
 
 val compilerPlugins = configurations.consumable("compilerPlugins")
 
+// The compiler loads each plugin jar without resolving its dependencies
+fun Jar.bundleDependencies() {
+    from({ bundled.map(::zipTree) }) { exclude("META-INF/**") }
+}
+
 val currentLine = libs.versions.kotlin.get().substringBeforeLast('.')
-tasks.jar { archiveFileName.set("compiler-$currentLine.jar") }
+tasks.jar {
+    archiveFileName.set("compiler-$currentLine.jar")
+    bundleDependencies()
+}
 artifacts.add(compilerPlugins.name, tasks.jar)
+tasks.test {
+    useJUnitPlatform()
+    dependsOn(tasks.jar)
+    systemProperty("compilerPlugin", tasks.jar.get().archiveFile.get().asFile.path)
+}
 
 for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get())) {
     val line = version.substringBeforeLast('.')
@@ -34,10 +61,11 @@ for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get(
         inputs.files(sources)
         outputs.dir(classes)
         classpath = compiler
+        inputs.files(bundled)
         mainClass.set("org.jetbrains.kotlin.cli.jvm.K2JVMCompiler")
         doFirst {
             classes.get().asFile.deleteRecursively()
-            args("-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", classpath.asPath)
+            args("-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", (classpath + bundled).asPath)
             args("-d", classes.get().asFile.absolutePath)
             args(sources.files.sorted().map { it.absolutePath })
         }
@@ -46,6 +74,7 @@ for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get(
         archiveFileName.set("compiler-$line.jar")
         from(compile)
         from("src/main/resources")
+        bundleDependencies()
     }
     artifacts.add(compilerPlugins.name, pluginJar)
 }

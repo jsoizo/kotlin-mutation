@@ -1,6 +1,10 @@
 package com.jsoizo.mutation.compiler
 
 import java.io.File
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
@@ -42,7 +46,7 @@ internal class BoundaryMutation(
         val builtIns = pluginContext.irBuiltIns
         val less = builtIns.lessFunByOperandType.getValue(builtIns.intClass)
         val lessOrEqual = builtIns.lessOrEqualFunByOperandType.getValue(builtIns.intClass)
-        val mutationIds = linkedMapOf<Location, Int>()
+        val mutationIds = linkedMapOf<Mutation, Int>()
         val select by lazy {
             val name = FqName("com.jsoizo.mutation.runtime.select")
             moduleFragment.files.asSequence()
@@ -71,20 +75,31 @@ internal class BoundaryMutation(
                     .replace("\r\n", "\n").replace('\r', '\n')
             }
 
+            fun IrExpression.text(): String? =
+                if (startOffset >= 0 && endOffset in startOffset..source.length) {
+                    source.substring(startOffset, endOffset)
+                } else {
+                    null
+                }
+
             fun IrExpression.isIntLiteral(): Boolean =
-                this is IrConst && type == builtIns.intType && startOffset >= 0 &&
-                    endOffset in startOffset..source.length &&
-                    integerLiteral.matches(source.substring(startOffset, endOffset))
+                this is IrConst && type == builtIns.intType && text()?.let(integerLiteral::matches) == true
+
+            // Default arguments of expect declarations keep offsets into the expect file
+            fun IrExpression.isIntValueInSource(): Boolean =
+                this is IrGetValue && isIntValueRead(builtIns.intType) &&
+                    text()?.removeSurrounding("`") == symbol.owner.name.asString()
 
             fun IrCall.isBoundaryComparison(): Boolean {
-                if (symbol != less || origin != IrStatementOrigin.LT || startOffset < 0) return false
+                if (symbol != less || origin != IrStatementOrigin.LT || text() == null) return false
                 val lhs = arguments[0] ?: return false
                 val rhs = arguments[1] ?: return false
-                return if (lhs.isIntValueRead(builtIns.intType)) {
-                    rhs.isIntValueRead(builtIns.intType) || rhs.isIntLiteral()
+                val supported = if (lhs.isIntValueInSource()) {
+                    rhs.isIntValueInSource() || rhs.isIntLiteral()
                 } else {
-                    rhs.isIntValueRead(builtIns.intType) && lhs.isIntLiteral()
+                    rhs.isIntValueInSource() && lhs.isIntLiteral()
                 }
+                return supported && source.lessThanOffset(lhs.endOffset, rhs.startOffset) != null
             }
 
             val candidates = mutableListOf<IrCall>()
@@ -104,8 +119,21 @@ internal class BoundaryMutation(
 
             val idsByCall = candidates.sortedBy { it.startOffset }.associateWith { expression ->
                 val position = entry.getLineAndColumnNumbers(expression.startOffset)
-                val location = Location(path, position.line + 1, position.column + 1)
-                mutationIds.getOrPut(location) { mutationIds.size + 1 }
+                val end = entry.getLineAndColumnNumbers(expression.endOffset)
+                val operatorOffset = checkNotNull(
+                    source.lessThanOffset(
+                        checkNotNull(expression.arguments[0]).endOffset,
+                        checkNotNull(expression.arguments[1]).startOffset,
+                    ),
+                )
+                val mutation = Mutation(
+                    path, position.line + 1, position.column + 1, end.line + 1, end.column + 1,
+                    "EqualityOperator",
+                    source.substring(expression.startOffset, expression.endOffset),
+                    source.substring(expression.startOffset, operatorOffset) + "<=" +
+                        source.substring(operatorOffset + 1, expression.endOffset),
+                )
+                mutationIds.getOrPut(mutation) { mutationIds.size + 1 }
             }
 
             file.transformChildren(object : IrElementTransformerVoid() {
@@ -127,9 +155,10 @@ internal class BoundaryMutation(
         }
 
         manifest.parentFile?.mkdirs()
-        manifest.writeText(mutationIds.entries.joinToString(",\n", "[\n", "\n]\n") { (location, id) ->
-            location.json(id)
-        })
+        val records = buildJsonArray {
+            mutationIds.forEach { (mutation, id) -> add(mutation.toJson(id)) }
+        }
+        manifest.writeText("$records\n")
     }
 }
 
@@ -145,19 +174,35 @@ private fun IrExpression.isIntValueRead(intType: IrType): Boolean {
     }
 }
 
-private data class Location(val file: String, val line: Int, val column: Int) {
-    fun json(id: Int): String = """  {"id":$id,"file":${file.jsonString()},"line":$line,"column":$column}"""
+private data class Mutation(
+    val file: String,
+    val line: Int,
+    val column: Int,
+    val endLine: Int,
+    val endColumn: Int,
+    val mutatorName: String,
+    val original: String,
+    val replacement: String,
+) {
+    fun toJson(id: Int): JsonObject = buildJsonObject {
+        put("id", id)
+        put("file", file)
+        put("line", line)
+        put("column", column)
+        put("endLine", endLine)
+        put("endColumn", endColumn)
+        put("mutatorName", mutatorName)
+        put("original", original)
+        put("replacement", replacement)
+    }
 }
 
-private fun String.jsonString(): String = buildString {
-    append('"')
-    for (character in this@jsonString) {
-        when (character) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            in '\u0000'..'\u001f' -> append("\\u").append(character.code.toString(16).padStart(4, '0'))
-            else -> append(character)
-        }
-    }
-    append('"')
+private tailrec fun String.lessThanOffset(index: Int, endIndex: Int, commentDepth: Int = 0): Int? = when {
+    index >= endIndex -> null
+    startsWith("/*", index) -> lessThanOffset(index + 2, endIndex, commentDepth + 1)
+    commentDepth > 0 && startsWith("*/", index) -> lessThanOffset(index + 2, endIndex, commentDepth - 1)
+    commentDepth > 0 -> lessThanOffset(index + 1, endIndex, commentDepth)
+    startsWith("//", index) -> lessThanOffset(indexOf('\n', index).takeIf { it >= 0 } ?: endIndex, endIndex)
+    this[index] == '<' -> index
+    else -> lessThanOffset(index + 1, endIndex)
 }

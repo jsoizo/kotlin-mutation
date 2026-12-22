@@ -1,9 +1,9 @@
 package com.jsoizo.mutation
 
 import org.gradle.api.GradleException
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class CompilerSelectionTest {
     @Test
@@ -17,7 +17,7 @@ class CompilerSelectionTest {
     @Test
     fun rejectsUnknownAndPrereleaseCompilers() {
         for (version in listOf("2.2.21", "3.0.0", "2.5.0-RC", "2.3")) {
-            assertThrows(GradleException::class.java) { compilerResource(version) }
+            assertFailsWith<GradleException> { compilerResource(version) }
         }
     }
 }
