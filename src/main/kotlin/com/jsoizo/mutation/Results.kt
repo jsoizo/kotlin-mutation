@@ -1,33 +1,66 @@
 package com.jsoizo.mutation
 
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
+internal sealed interface TestExecution {
+    val log: String
 
-internal enum class Status {
-    PASSED, FAILED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT
+    sealed interface Recorded : TestExecution {
+        val hits: Set<Int>
+    }
+
+    data class Passed(
+        override val log: String,
+        override val hits: Set<Int>,
+        val tests: Map<TestCase, Int>,
+    ) : Recorded
+
+    data class Failed(
+        override val log: String,
+        override val hits: Set<Int>,
+        val tests: Map<TestCase, Int>,
+        val cause: KillCause,
+    ) : Recorded
+
+    data class Timeout(override val log: String, override val hits: Set<Int>, val timeoutSeconds: Int) : Recorded
+    data class Error(override val log: String, val reason: String) : TestExecution
 }
 
-@Serializable
-internal data class Report(val schemaVersion: Int, val targets: Map<String, TargetResult>)
+internal sealed interface BaselineResult {
+    data class Passed(val log: String, val tests: Map<TestCase, Int>, val hits: Set<Int>) : BaselineResult
+    data class Timeout(val log: String, val timeoutSeconds: Int) : BaselineResult
+    data class Error(val reason: String, val log: String, val failedTests: List<String>? = null) : BaselineResult
+}
 
-@Serializable
+internal sealed interface MutationVerdict {
+    data object NoCoverage : MutationVerdict
+    data class Survived(val log: String, val testInventoryChanged: Boolean) : MutationVerdict
+    data class Killed(val log: String, val cause: KillCause, val testInventoryChanged: Boolean) : MutationVerdict
+    data class Timeout(val log: String, val timeoutSeconds: Int) : MutationVerdict
+    data class Error(
+        val reason: String,
+        val log: String? = null,
+        val failedTests: List<String>? = null,
+    ) : MutationVerdict
+}
+
+internal sealed interface KillCause {
+    data class TestFailures(val tests: List<String>) : KillCause {
+        init {
+            require(tests.isNotEmpty()) { "TestFailures requires at least one failed test" }
+        }
+    }
+
+    data object TestTaskFailure : KillCause
+}
+
 internal data class TargetResult(
-    val baseline: Outcome,
+    val baseline: BaselineResult,
     val mutants: List<Mutant>,
-    @Transient val manifestError: String? = null,
+    val manifestError: String? = null,
 ) {
-    val failed: Boolean get() = baseline.status != Status.PASSED || mutants.any { it.status == Status.ERROR }
+    val failed: Boolean
+        get() = baseline !is BaselineResult.Passed || mutants.any { it.verdict is MutationVerdict.Error }
 }
 
-@Serializable
-internal data class Outcome(
-    val status: Status,
-    val reason: String? = null,
-    val log: String? = null,
-    val failedTests: List<String>? = null,
-)
-
-@Serializable
 internal data class Mutant(
     val id: Int,
     val file: String,
@@ -38,8 +71,5 @@ internal data class Mutant(
     val mutatorName: String,
     val original: String,
     val replacement: String,
-    val status: Status,
-    val reason: String? = null,
-    val log: String? = null,
-    val failedTests: List<String>? = null,
+    val verdict: MutationVerdict,
 )

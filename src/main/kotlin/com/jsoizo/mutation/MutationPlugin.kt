@@ -92,9 +92,9 @@ class MutationPlugin : Plugin<Project> {
                     )
                 }
             }
-            project.logger.lifecycle("$target baseline: ${result.baseline.status}")
+            project.logger.lifecycle("$target baseline: ${result.baseline.toReport().status}")
             result.mutants.forEach {
-                project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
+                project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.verdict.toReport().status}")
             }
             result
         }

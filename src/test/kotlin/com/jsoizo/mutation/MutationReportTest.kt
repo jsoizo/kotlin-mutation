@@ -11,6 +11,8 @@ class MutationReportTest {
     @TempDir
     lateinit var directory: File
 
+    private val tests = mapOf(TestCase("Boundary", "equal", skipped = false) to 1)
+
     @Test
     fun writesReportWithOptionalJsonFieldsAndRowsGroupedByMutation() {
         val source = File(directory, "Logic.kt")
@@ -18,18 +20,21 @@ class MutationReportTest {
         val output = File(directory, "reports")
         val targets = linkedMapOf(
             "jvm" to TargetResult(
-                Outcome(Status.PASSED, log = "jvm/0.log"),
+                BaselineResult.Passed("jvm/0.log", tests, setOf(1)),
                 listOf(
-                    Mutant(2, source.name, 2, 15, 2, 20, "EqualityOperator", "e < f", "e <= f", Status.NO_COVERAGE),
-                    Mutant(1, source.name, 1, 14, 1, 19, "EqualityOperator", "a < b", "a <= b", Status.KILLED, log = "jvm/1.log"),
+                    Mutant(2, source.name, 2, 15, 2, 20, "EqualityOperator", "e < f", "e <= f", MutationVerdict.NoCoverage),
+                    Mutant(
+                        1, source.name, 1, 14, 1, 19, "EqualityOperator", "a < b", "a <= b",
+                        MutationVerdict.Killed("jvm/1.log", KillCause.TestFailures(listOf("Boundary.equal")), false),
+                    ),
                 ),
             ),
             "native<&>" to TargetResult(
-                Outcome(Status.PASSED),
+                BaselineResult.Passed("native/0.log", tests, setOf(3)),
                 listOf(
                     Mutant(
-                        3, source.name, 1, 14, 1, 19, "EqualityOperator", "a < b", "a <= b", Status.ERROR,
-                        reason = "expected <hit>",
+                        3, source.name, 1, 14, 1, 19, "EqualityOperator", "a < b", "a <= b",
+                        MutationVerdict.Error("expected <hit>", log = "native/3.log"),
                     ),
                 ),
             ),
@@ -49,15 +54,16 @@ class MutationReportTest {
                     {"id": 2, "file": "Logic.kt", "line": 2, "column": 15, "endLine": 2, "endColumn": 20,
                      "mutatorName": "EqualityOperator", "original": "e < f", "replacement": "e <= f", "status": "NO_COVERAGE"},
                     {"id": 1, "file": "Logic.kt", "line": 1, "column": 14, "endLine": 1, "endColumn": 19,
-                     "mutatorName": "EqualityOperator", "original": "a < b", "replacement": "a <= b", "status": "KILLED", "log": "jvm/1.log"}
+                     "mutatorName": "EqualityOperator", "original": "a < b", "replacement": "a <= b", "status": "KILLED", "log": "jvm/1.log",
+                     "failedTests": ["Boundary.equal"]}
                   ]
                 },
                 "native<&>": {
-                  "baseline": {"status": "PASSED"},
+                  "baseline": {"status": "PASSED", "log": "native/0.log"},
                   "mutants": [
                     {"id": 3, "file": "Logic.kt", "line": 1, "column": 14, "endLine": 1, "endColumn": 19,
                      "mutatorName": "EqualityOperator", "original": "a < b", "replacement": "a <= b", "status": "ERROR",
-                     "reason": "expected <hit>"}
+                     "reason": "expected <hit>", "log": "native/3.log"}
                   ]
                 }
               }
@@ -72,7 +78,8 @@ class MutationReportTest {
         assertTrue(html.contains("jvm baseline: PASSED · native&lt;&amp;&gt; baseline: PASSED"))
         val firstRow = """<tr><td><small>Logic.kt:1:14</small><code>val less = a &lt; b &amp;&amp; c &gt; d</code>""" +
             """<small>EqualityOperator</small><code>a &lt; b → a &lt;= b</code></td>""" +
-            """<td><span class="KILLED">KILLED</span></td><td><span class="ERROR">ERROR</span><p>expected &lt;hit&gt;</p></td></tr>"""
+            """<td><span class="KILLED">KILLED</span><code>Boundary.equal</code></td>""" +
+            """<td><span class="ERROR">ERROR</span><p>expected &lt;hit&gt;</p></td></tr>"""
         val secondRow = """<tr><td><small>Logic.kt:2:15</small><code>val again = e &lt; f</code>""" +
             """<small>EqualityOperator</small><code>e &lt; f → e &lt;= f</code></td>""" +
             """<td><span class="NO_COVERAGE">NO_COVERAGE</span></td><td><span class="ABSENT">ABSENT</span></td></tr>"""
@@ -82,20 +89,26 @@ class MutationReportTest {
     @Test
     fun separatesMutantsThatStartAtTheSamePosition() {
         File(directory, "Logic.kt").writeText("a ?: b ?: c\n")
+        val failedTests = listOf("Boundary.equal")
         fun mutant(
-            id: Int, endColumn: Int, mutatorName: String, original: String, replacement: String, status: Status,
-            endLine: Int = 1,
-        ) =
-            Mutant(id, "Logic.kt", 1, 1, endLine, endColumn, mutatorName, original, replacement, status)
+            id: Int, endColumn: Int, mutatorName: String, original: String, replacement: String,
+            verdict: MutationVerdict, endLine: Int = 1,
+        ) = Mutant(id, "Logic.kt", 1, 1, endLine, endColumn, mutatorName, original, replacement, verdict)
         val targets = mapOf(
             "jvm" to TargetResult(
-                Outcome(Status.PASSED),
+                BaselineResult.Passed("jvm/0.log", tests, setOf(1, 2, 3, 5)),
                 listOf(
-                    mutant(1, 12, "LogicalOperator", "a ?: b ?: c", "c", Status.KILLED),
-                    mutant(2, 12, "LogicalOperator", "a ?: b ?: c", "b", Status.KILLED),
-                    mutant(3, 7, "LogicalOperator", "a ?: b", "b", Status.SURVIVED),
-                    mutant(5, 7, "LogicalOperator", "a ?:\nb", "b", Status.TIMEOUT, endLine = 2),
-                    mutant(4, 7, "<NULL>", "a ?: b", "b", Status.NO_COVERAGE),
+                    mutant(
+                        1, 12, "LogicalOperator", "a ?: b ?: c", "c",
+                        MutationVerdict.Killed("jvm/1.log", KillCause.TestFailures(failedTests), testInventoryChanged = false),
+                    ),
+                    mutant(
+                        2, 12, "LogicalOperator", "a ?: b ?: c", "b",
+                        MutationVerdict.Killed("jvm/2.log", KillCause.TestFailures(failedTests), testInventoryChanged = false),
+                    ),
+                    mutant(3, 7, "LogicalOperator", "a ?: b", "b", MutationVerdict.Survived("jvm/3.log", false)),
+                    mutant(5, 7, "LogicalOperator", "a ?:\nb", "b", MutationVerdict.Timeout("jvm/5.log", 3), endLine = 2),
+                    mutant(4, 7, "<NULL>", "a ?: b", "b", MutationVerdict.NoCoverage),
                 ),
             ),
         )
@@ -103,15 +116,15 @@ class MutationReportTest {
         MutationReport.write(directory, directory, targets)
 
         val html = File(directory, "report.html").readText()
-        fun row(mutatorName: String, change: String, status: Status) =
+        fun row(mutatorName: String, change: String, status: ReportStatus, details: String = "") =
             "<tr><td><small>Logic.kt:1:1</small><code>a ?: b ?: c</code><small>$mutatorName</small><code>$change</code></td>" +
-                """<td><span class="$status">$status</span></td></tr>"""
+                """<td><span class="$status">$status</span>$details</td></tr>"""
         val rows = listOf(
-            row("&lt;NULL&gt;", "a ?: b → b", Status.NO_COVERAGE),
-            row("LogicalOperator", "a ?: b → b", Status.SURVIVED),
-            row("LogicalOperator", "a ?: b ?: c → b", Status.KILLED),
-            row("LogicalOperator", "a ?: b ?: c → c", Status.KILLED),
-            row("LogicalOperator", "a ?:\nb → b", Status.TIMEOUT),
+            row("&lt;NULL&gt;", "a ?: b → b", ReportStatus.NO_COVERAGE),
+            row("LogicalOperator", "a ?: b → b", ReportStatus.SURVIVED),
+            row("LogicalOperator", "a ?: b ?: c → b", ReportStatus.KILLED, "<code>Boundary.equal</code>"),
+            row("LogicalOperator", "a ?: b ?: c → c", ReportStatus.KILLED, "<code>Boundary.equal</code>"),
+            row("LogicalOperator", "a ?:\nb → b", ReportStatus.TIMEOUT, "<p>Gradle exceeded 3s</p>"),
         )
         assertTrue(html.contains("<tbody>${rows.joinToString("")}</tbody>"))
     }
@@ -122,8 +135,8 @@ class MutationReportTest {
         File(directory, "Outside.kt").writeText("external content")
         val targets = mapOf(
             "jvm" to TargetResult(
-                Outcome(Status.PASSED),
-                listOf(Mutant(1, "../Outside.kt", 1, 1, 1, 6, "EqualityOperator", "a < b", "a <= b", Status.KILLED)),
+                BaselineResult.Passed("jvm/0.log", tests, emptySet()),
+                listOf(Mutant(1, "../Outside.kt", 1, 1, 1, 6, "EqualityOperator", "a < b", "a <= b", MutationVerdict.NoCoverage)),
             ),
         )
 

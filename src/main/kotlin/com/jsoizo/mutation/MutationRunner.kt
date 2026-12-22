@@ -37,7 +37,7 @@ internal class MutationRunner(
                 manifestError = "Could not load the mutation manifest because the preparation build failed.",
             )
         }
-        val (baseline, baselineDuration) = measureTimedValue {
+        val (baselineRun, baselineDuration) = measureTimedValue {
             runTests(activeId = 0, timeoutSeconds = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS)
         }
         val mutantTimeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
@@ -50,10 +50,7 @@ internal class MutationRunner(
                 is IllegalArgumentException -> "The mutation manifest file is invalid."
                 else -> throw error
             }
-            val outcome = if (baseline.outcome.status == Status.PASSED) {
-                baseline.outcome.copy(status = Status.ERROR, reason = "invalid manifest: ${error.message}")
-            } else baselineResult(baseline, emptyList())
-            return TargetResult(outcome, emptyList(), manifestError)
+            return TargetResult(evaluateBaseline(baselineRun, Result.failure(error)), emptyList(), manifestError)
         }
         fun sitesUnchanged(): Boolean = try {
             readManifest() == sites
@@ -62,37 +59,22 @@ internal class MutationRunner(
             false
         }
 
-        val baselineOutcome = baselineResult(baseline, sites)
+        val baseline = evaluateBaseline(baselineRun, Result.success(sites.mapTo(mutableSetOf()) { it.id }))
         val outcomes = sites.map { mutant ->
-            val outcome = when {
-                baselineOutcome.status != Status.PASSED -> Outcome(Status.ERROR, "baseline did not pass")
-                mutant.id in baseline.hits -> {
-                    val testRun = runTests(mutant.id, mutantTimeout)
-                    // Each Gradle run recompiles edited sources, which can give this ID to another mutation
-                    val outcome = mutantResult(testRun, baseline, mutant.id)
-                    if (sitesUnchanged()) outcome else outcome.copy(
-                        status = Status.ERROR,
-                        reason = joinReasons(outcome.reason, "mutation sites changed after the baseline"),
-                    )
+            val verdict = when {
+                baseline !is BaselineResult.Passed -> MutationVerdict.Error("baseline did not pass")
+                mutant.id !in baseline.hits -> MutationVerdict.NoCoverage
+                else -> {
+                    val run = runTests(mutant.id, mutantTimeout)
+                    evaluateMutant(run, baseline, mutant.id, sitesUnchanged())
                 }
-                else -> Outcome(Status.NO_COVERAGE)
             }
             Mutant(
                 mutant.id, mutant.file, mutant.line, mutant.column, mutant.endLine, mutant.endColumn,
-                mutant.mutatorName, mutant.original, mutant.replacement,
-                outcome.status, outcome.reason, outcome.log, outcome.failedTests,
+                mutant.mutatorName, mutant.original, mutant.replacement, verdict,
             )
         }
-        return TargetResult(baselineOutcome, outcomes)
-    }
-
-    private fun baselineResult(testRun: TestRun, sites: List<MutationSite>): Outcome = when {
-        testRun.outcome.status == Status.FAILED ->
-            testRun.outcome.copy(status = Status.ERROR, reason = testRun.outcome.reason ?: "baseline tests failed")
-        testRun.outcome.status != Status.PASSED -> testRun.outcome
-        !sites.map { it.id }.toSet().containsAll(testRun.hits) ->
-            testRun.outcome.copy(status = Status.ERROR, reason = "baseline recorded hit IDs absent from manifest")
-        else -> testRun.outcome
+        return TargetResult(baseline, outcomes)
     }
 
     private fun readManifest(): List<MutationSite> {
@@ -101,68 +83,39 @@ internal class MutationRunner(
         return sites.sortedBy { it.id }
     }
 
-    private fun prepare(): Outcome? {
+    private fun prepare(): BaselineResult.Error? {
         val log = logDirectory.resolve("build.log")
-        val failure = Outcome(Status.ERROR, log = log.path)
         return try {
             val exitCode = runGradle(gradleCommand + buildTaskPath, instrumentedBuild, log, 0, null).exitCode
-            if (exitCode == 0) null else failure.copy(reason = "preparation build failed: Gradle exited with $exitCode")
+            if (exitCode == 0) {
+                null
+            } else {
+                BaselineResult.Error("preparation build failed: Gradle exited with $exitCode", log.path)
+            }
         } catch (error: IOException) {
-            failure.copy(reason = "preparation build could not run: ${error.message}")
+            BaselineResult.Error("preparation build could not run: ${error.reportMessage()}", log.path)
         }
     }
 
-    private fun runTests(activeId: Int, timeoutSeconds: Int): TestRun {
+    private fun runTests(activeId: Int, timeoutSeconds: Int): TestExecution {
         val log = logDirectory.resolve("$activeId.log")
-        val outcome = Outcome(Status.ERROR, log = log.path)
         return try {
             deleteTestResults(resultsDirectory)
             val (exitCode, hits) =
                 runGradle(gradleCommand + listOf(testTaskPath, "--rerun"), instrumentedBuild, log, activeId, timeoutSeconds)
-            if (exitCode == null) {
-                return TestRun(outcome.copy(status = Status.TIMEOUT, reason = "Gradle exceeded ${timeoutSeconds}s"), hits = hits)
-            }
+            if (exitCode == null) return TestExecution.Timeout(log.path, hits, timeoutSeconds)
+
             val testResults = readTestResults(resultsDirectory)
-            val failedTests = testResults.failedTests
-            val result = when {
-                exitCode == 1 && failedTests.isNotEmpty() -> outcome.copy(status = Status.FAILED, failedTests = failedTests)
-                exitCode == 1 && reportsTaskFailure(log) ->
-                    outcome.copy(status = Status.FAILED, reason = "test task failed without reporting a failed test")
-                exitCode != 0 || failedTests.isNotEmpty() ->
-                    outcome.copy(reason = "Gradle exited with $exitCode, XML reported ${failedTests.size} failures")
-                testResults.tests.keys.all { it.skipped } ->
-                    outcome.copy(reason = "test result XML is missing or has no executed tests")
-                else -> outcome.copy(status = Status.PASSED)
-            }
-            TestRun(result, testResults.tests, hits)
+            val testTaskFailed = exitCode == 1 && testResults.failedTests.isEmpty() && reportsTaskFailure(log)
+            evaluateCompletedTestRun(exitCode, testResults, testTaskFailed, hits, log.path)
         } catch (error: Exception) {
             if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
-            TestRun(outcome.copy(reason = error.message))
+            TestExecution.Error(log.path, error.reportMessage())
         }
     }
 
     private fun reportsTaskFailure(log: File): Boolean =
         log.useLines { lines -> lines.any { "Execution failed for task '$testTaskPath'" in it } }
-
-    private fun mutantResult(testRun: TestRun, baseline: TestRun, activeId: Int): Outcome {
-        val outcome = testRun.outcome
-        val inventoryChange = "test inventory differs from baseline".takeIf { testRun.tests != baseline.tests }
-        return when {
-            outcome.status == Status.ERROR -> outcome
-            testRun.hits != setOf(activeId) -> outcome.copy(
-                status = Status.ERROR,
-                reason = joinReasons(outcome.reason, "expected hit for $activeId, found ${testRun.hits.sorted()}"),
-            )
-            outcome.status == Status.TIMEOUT -> outcome
-            else -> outcome.copy(
-                status = if (outcome.status == Status.FAILED) Status.KILLED else Status.SURVIVED,
-                reason = joinReasons(outcome.reason, inventoryChange),
-            )
-        }
-    }
-
-    private fun joinReasons(vararg reasons: String?): String? =
-        reasons.filterNotNull().joinToString("; ").ifEmpty { null }
 
     @Serializable
     private data class MutationSite(
@@ -181,10 +134,4 @@ internal class MutationRunner(
             require(listOf(file, mutatorName, original).none { it.isEmpty() }) { "mutant $id has an empty field" }
         }
     }
-
-    private data class TestRun(
-        val outcome: Outcome,
-        val tests: Map<TestCase, Int> = emptyMap(),
-        val hits: Set<Int> = emptySet(),
-    )
 }

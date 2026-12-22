@@ -42,11 +42,12 @@ internal object MutationReport {
 
     fun write(output: File, projectDir: File, targets: Map<String, TargetResult>) {
         Files.createDirectories(output.toPath())
-        File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, targets)) + "\n")
-        File(output, "report.html").writeText(render(projectDir, targets))
+        val reportTargets = targets.mapValues { (_, result) -> result.toReport() }
+        File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, reportTargets)) + "\n")
+        File(output, "report.html").writeText(render(projectDir, reportTargets))
     }
 
-    private fun render(projectDir: File, targets: Map<String, TargetResult>): String {
+    private fun render(projectDir: File, targets: Map<String, ReportTarget>): String {
         val rows = targets.entries
             .flatMap { (name, target) -> target.mutants.map { name to it } }
             .groupBy { (_, mutant) ->
@@ -100,7 +101,7 @@ internal object MutationReport {
                                         targets.forEach { (name, target) ->
                                             val mutant = mutants[name]
                                             val reason = if (mutant == null) target.manifestError else mutant.reason
-                                            val status = mutant?.status?.name ?: if (reason == null) "ABSENT" else Status.ERROR.name
+                                            val status = mutant?.status?.name ?: if (reason == null) "ABSENT" else ReportStatus.ERROR.name
                                             td {
                                                 span(status) { +status }
                                                 reason?.let { p { +it } }
