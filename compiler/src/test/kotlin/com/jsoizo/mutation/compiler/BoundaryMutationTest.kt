@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -54,6 +55,27 @@ class BoundaryMutationTest {
         assertEquals(listOf(record(1, 2, 29, 2, 34, "a < b", "a <= b")), manifest)
     }
 
+    @Test
+    fun listsCompiledSourcesThatResolveOutsideTheModule() {
+        val module = directory.resolve("module").apply { mkdir() }
+        val shared = directory.resolve("module-shared").apply { mkdir() }
+        val direct = shared.resolve("Direct.kt").apply { writeText("fun direct(a: Int, b: Int) = a < b") }
+        val linked = shared.resolve("Linked.kt").apply { writeText("fun linked(a: Int, b: Int) = a < b") }
+        val link = module.resolve("Link.kt")
+        Files.createSymbolicLink(link.toPath(), linked.toPath())
+
+        val manifest = compile(
+            common = "",
+            jvm = "fun plain(a: Int, b: Int) = a < b",
+            sourceRoot = module,
+            extraSources = listOf(direct, link),
+        )
+
+        assertEquals(listOf(record(1, 1, 29, 1, 34, "a < b", "a <= b")), manifest)
+        val skipped = directory.resolve("manifest-external-sources.json").readText()
+        assertEquals(listOf(direct.canonicalPath, linked.canonicalPath), Json.decodeFromString<List<String>>(skipped))
+    }
+
     private fun record(
         id: Int, line: Int, column: Int, endLine: Int, endColumn: Int, original: String, replacement: String,
     ) = buildJsonObject {
@@ -68,15 +90,21 @@ class BoundaryMutationTest {
         put("replacement", replacement)
     }
 
-    private fun compile(common: String, jvm: String): List<JsonElement> {
-        val commonFile = directory.resolve("Common.kt").apply { writeText(common) }
-        val jvmFile = directory.resolve("Jvm.kt").apply { writeText(jvm) }
+    private fun compile(
+        common: String,
+        jvm: String,
+        sourceRoot: File = directory,
+        extraSources: List<File> = emptyList(),
+    ): List<JsonElement> {
+        val commonFile = sourceRoot.resolve("Common.kt").apply { writeText(common) }
+        val jvmFile = sourceRoot.resolve("Jvm.kt").apply { writeText(jvm) }
         val select = directory.resolve("tools/Select.kt").apply {
             parentFile.mkdirs()
             writeText("package com.jsoizo.mutation.runtime\ninternal fun select(id: Int): Boolean = false\n")
         }
         val manifest = directory.resolve("manifest.json")
-        val sources = listOf("common" to commonFile, "common" to select, "jvm" to jvmFile)
+        val sources = listOf("common" to commonFile, "common" to select, "jvm" to jvmFile) +
+            extraSources.map { "jvm" to it }
         val log = ByteArrayOutputStream()
         val exitCode = K2JVMCompiler().exec(
             PrintStream(log),
@@ -85,7 +113,7 @@ class BoundaryMutationTest {
             "-Xfragment-sources=" + sources.joinToString(",") { (fragment, file) -> "$fragment:${file.path}" },
             "-Xplugin=${System.getProperty("compilerPlugin")}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.path}",
-            "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${directory.path}",
+            "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${sourceRoot.path}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${select.parent}",
             "-d", directory.resolve("classes").path,
             *sources.map { (_, file) -> file.path }.toTypedArray(),
