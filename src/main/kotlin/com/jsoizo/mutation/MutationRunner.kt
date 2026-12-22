@@ -6,6 +6,7 @@ import org.xml.sax.SAXException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import kotlin.math.ceil
 import kotlin.time.Duration
@@ -32,7 +33,12 @@ internal class MutationRunner {
 
         Files.deleteIfExists(manifest)
         prepare(gradleCommand + buildTaskPath, instrumentedBuild, logDirectory.resolve("build.log"))
-            ?.let { return TargetResult(it, emptyList()) }
+            ?.let {
+                return TargetResult(
+                    it, emptyList(),
+                    manifestError = "Could not load the mutation manifest because the preparation build failed.",
+                )
+            }
         val (baseline, baselineDuration) = measureTimedValue {
             runTests(
                 gradleCommand, testTaskPath, instrumentedBuild, resultsDirectory, logDirectory, 0,
@@ -43,11 +49,16 @@ internal class MutationRunner {
         val sites = try {
             readManifest(manifest)
         } catch (error: Exception) {
-            if (error !is IOException && error !is IllegalArgumentException) throw error
+            val manifestError = when (error) {
+                is NoSuchFileException -> "The mutation manifest file is missing."
+                is IOException -> "The mutation manifest file could not be read."
+                is IllegalArgumentException -> "The mutation manifest file is invalid."
+                else -> throw error
+            }
             val outcome = if (baseline.outcome.status == Status.PASSED) {
                 baseline.outcome.copy(status = Status.ERROR, reason = "invalid manifest: ${error.message}")
             } else baselineResult(baseline, emptyList())
-            return TargetResult(outcome, emptyList())
+            return TargetResult(outcome, emptyList(), manifestError)
         }
         fun sitesUnchanged(): Boolean = try {
             readManifest(manifest) == sites

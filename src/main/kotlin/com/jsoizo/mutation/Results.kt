@@ -1,6 +1,7 @@
 package com.jsoizo.mutation
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 internal enum class Status {
     PASSED, FAILED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT
@@ -10,7 +11,11 @@ internal enum class Status {
 internal data class Report(val schemaVersion: Int, val targets: Map<String, TargetResult>)
 
 @Serializable
-internal data class TargetResult(val baseline: Outcome, val mutants: List<Mutant>) {
+internal data class TargetResult(
+    val baseline: Outcome,
+    val mutants: List<Mutant>,
+    @Transient val manifestError: String? = null,
+) {
     val failed: Boolean get() = baseline.status != Status.PASSED || mutants.any { it.status == Status.ERROR }
 }
 

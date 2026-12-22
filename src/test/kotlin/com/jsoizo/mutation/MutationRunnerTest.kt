@@ -1,5 +1,7 @@
 package com.jsoizo.mutation
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Files
@@ -272,8 +274,9 @@ class MutationRunnerTest {
     fun distinguishesUnavailableManifestsFromAnEmptyManifestInTheHtmlReport() {
         val jvm = runTarget()
         val cases = listOf(
-            "fail" to """<span class="ERROR">ERROR</span><p>Could not load the mutation manifest because the preparation build failed.""",
-            "emptyManifest" to """<span class="ERROR">ERROR</span><p>Could not load the mutation manifest.""",
+            "fail" to """<span class="ERROR">ERROR</span>""" +
+                "<p>Could not load the mutation manifest because the preparation build failed.</p>",
+            "emptyManifest" to """<span class="ERROR">ERROR</span><p>The mutation manifest file is invalid.</p>""",
             "noSites" to """<span class="ABSENT">ABSENT</span>""",
         )
         for ((build, expected) in cases) {
@@ -284,8 +287,11 @@ class MutationRunnerTest {
             val cells = output.resolve("report.html").readText().substringAfter("<tbody>").substringBefore("</tbody>")
                 .split("</tr>").filter { it.isNotEmpty() }
                 .map { it.substringAfterLast("<td>").substringBefore("</td>") }
-            assertEquals(jvm.mutants.size, cells.size)
-            assertTrue(cells.all { it.startsWith(expected) }, "$build rendered $cells")
+            assertEquals(List(jvm.mutants.size) { expected }, cells, build)
+
+            val report = Json.parseToJsonElement(output.resolve("report.json").readText()).jsonObject
+            val target = report.getValue("targets").jsonObject.getValue("macosArm64").jsonObject
+            assertEquals(setOf("baseline", "mutants"), target.keys, build)
         }
     }
 
