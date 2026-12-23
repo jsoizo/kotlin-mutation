@@ -7,6 +7,7 @@ import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.TestDescriptor
 import org.gradle.api.tasks.testing.TestListener
 import org.gradle.api.tasks.testing.TestResult
+import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.internal.testing.KotlinTestRunnerListener
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
@@ -22,20 +23,21 @@ internal fun configureWorker(project: Project) {
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
     project.layout.buildDirectory.set(work)
     val tools = work.resolve("tools/$target")
+    val runtime = tools.resolve("runtime")
     val prepare = project.tasks.register("prepareMutationTools") { task ->
         task.inputs.property("target", target)
         task.inputs.property("compilerJar", compilerJar)
         task.outputs.dir(tools)
         task.doLast {
             extract(compilerJar, tools.resolve("compiler.jar"))
-            extract("common.kt", tools.resolve("shared/Select.kt"))
-            extract(mutationTarget.runtimeSource, tools.resolve("platform/Env.kt"))
+            extract("common.kt", runtime.resolve("Select.kt"))
+            extract(mutationTarget.runtimeSource, runtime.resolve("Env.kt"))
         }
     }
     val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
     val compilation = kotlin.targets.getByName(target).compilations.getByName("main")
-    kotlin.sourceSets.getByName("commonMain").kotlin.srcDir(tools.resolve("shared"))
-    compilation.defaultSourceSet.kotlin.srcDir(tools.resolve("platform"))
+    // commonMain would also expose the runtime to compilations of other targets
+    compilation.defaultSourceSet.kotlin.srcDir(prepare.map { runtime })
     val manifest = work.resolve("mutation/$target.json")
     val compiler = tools.resolve("compiler.jar")
     compilation.compileTaskProvider.configure { task ->
@@ -60,10 +62,24 @@ internal fun configureWorker(project: Project) {
         )
         task.inputs.properties(environment)
         when (task) {
-            is Test -> task.environment(environment)
+            is Test -> {
+                task.environment(environment)
+                // Unlike the environment, these survive a doFirst action that calls setEnvironment
+                task.jvmArgumentProviders.add(
+                    CommandLineArgumentProvider { environment.map { (key, value) -> "-D$key=$value" } },
+                )
+            }
             is KotlinNativeTest -> {
                 environment.forEach { (key, value) -> task.environment(key, value) }
                 task.addRunListener(failureRecorder)
+                task.doLast {
+                    if (environment.any { (key, value) -> task.environment[key] != value }) {
+                        throw GradleException(
+                            "The environment of ${task.path} was replaced, so the tests ran without the mutation settings. " +
+                                "Add variables with environment(name, value) instead of replacing the whole environment.",
+                        )
+                    }
+                }
             }
             else -> throw GradleException("Unsupported test task: ${task.path}")
         }

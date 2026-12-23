@@ -1,8 +1,12 @@
 # Gradle integration fixture
 
-From the repository root, run `./gradlew checkGradleIntegration`. The task publishes the plugin to `build/repo` and runs `:shared:testMutant` in this fixture. It checks the JSON verdicts, Gradle property and environment forwarding, project isolation, the exit code and report from a failing baseline, and that a test process crash is `KILLED` while a `jvmTest.doLast` failure after all tests pass is `ERROR`. Use `--offline` after Gradle has cached the dependencies.
+From the repository root, run `./gradlew checkGradleIntegration`. The task publishes the plugin to `build/repo` and runs `:shared:testMutant` in this fixture. It checks the JSON verdicts, Gradle property and environment forwarding, project isolation, verdicts when `jvmTest.doFirst` replaces the environment, the exit code and report from a failing baseline, and that a test process crash is `KILLED` while a `jvmTest.doLast` failure after all tests pass is `ERROR`. Use `--offline` after Gradle has cached the dependencies.
 
 Child Gradle logs are in `integration-test/build/`. The most recent JSON report and its worker logs are in `integration-test/shared/build/mutation/`.
+
+## Apple Silicon scenario
+
+On Apple Silicon with the Kotlin/Native toolchain, run `./gradlew checkGradleIntegration -Pintegration.probe=cross-target`. It checks that `jvm` mutation testing works when `jvmTest` depends on `compileKotlinMacosArm64` ([#20](https://github.com/jsoizo/kotlin-mutation/issues/20)). The default task and CI skip this scenario.
 
 ## Open issue probes
 
@@ -10,6 +14,4 @@ To reproduce an open issue, run `./gradlew checkGradleIntegration -Pintegration.
 
 | Probe | Expected behavior | Issue |
 | --- | --- | --- |
-| `reset-environment` | Replacing the environment in `jvmTest.doFirst` preserves mutation coverage. | [#18](https://github.com/jsoizo/kotlin-mutation/issues/18) |
-| `cross-target` | A `jvmTest` dependency on `compileKotlinMacosArm64` compiles both targets. Run on Apple Silicon with the Kotlin/Native toolchain. | [#20](https://github.com/jsoizo/kotlin-mutation/issues/20) |
 | `timeout` | A timed-out mutant reports `TIMEOUT` and leaves an unrelated process running. | [#17](https://github.com/jsoizo/kotlin-mutation/issues/17) |
