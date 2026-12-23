@@ -33,7 +33,7 @@ private fun MutationContext.logicalOperandMutants(expression: IrWhen): List<Muta
     return listOfNotNull(
         keepLeft.takeUnless { breaksSmartCast(expression.rightOperand, outcome = expression.isAnd) },
         keepRight.takeUnless { breaksSmartCast(expression.leftOperand, outcome = expression.isAnd) },
-    )
+    ).distinctBy { it.replacement }
 }
 
 internal val IrWhen.isLogical get() = origin == IrStatementOrigin.ANDAND || origin == IrStatementOrigin.OROR

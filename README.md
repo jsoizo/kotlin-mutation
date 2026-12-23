@@ -111,7 +111,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 - Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
 - Skips changes to a check that a smart cast depends on, because they would only cause a `NullPointerException` or `ClassCastException`. For example, `x != null && x.length > 0` is not reduced to `x.length > 0`.
 - Skips the branches of an exhaustive `when` without `else`, because no other branch could match.
-- Still evaluates a condition that is replaced with `true` or `false`, including its side effects.
+- Still evaluates a condition that is replaced with `true` or `false`, and the left operand when only the right operand of `&&` or `||` is kept, including their side effects.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.

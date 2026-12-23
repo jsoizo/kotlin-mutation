@@ -134,6 +134,40 @@ class SmartCastTest {
         )
     }
 
+    @Test
+    fun recognizesChecksThatDoNotCompareTheValueDirectly() {
+        val contract = "@OptIn(kotlin.contracts.ExperimentalContracts::class) fun Any.isR(): Boolean " +
+            "{ kotlin.contracts.contract { returns(true) implies (this@isR is R) }; return this is R }"
+        assertChanges(
+            "condition",
+            "class R(val r: Int); $contract; fun f(e: Any) = if (e.isR()) e.r else 0" to listOf("e.isR()" to "false"),
+            "fun f(x: String?) = if (x?.isNotEmpty() ?: false) x.length else 0" to
+                listOf("x?.isNotEmpty() ?: false" to "false"),
+            "fun f(x: String?) = if (x?.isEmpty() ?: true) 0 else x.length" to listOf("x?.isEmpty() ?: true" to "true"),
+            "fun f(x: String?) = if (x?.isEmpty() ?: true) 0 else 1" to
+                listOf("x?.isEmpty() ?: true" to "false", "x?.isEmpty() ?: true" to "true"),
+            "fun f(x: String?) = if (x.isNullOrEmpty() == false) x.length else 0" to
+                listOf("x.isNullOrEmpty() == false" to "false"),
+            "fun f(x: Any) = if (x is String == true) x.length else 0" to listOf("x is String == true" to "false"),
+            "fun f(x: Any) = if (x is String != true) 0 else x.length" to listOf("x is String != true" to "true"),
+            "class Q(v: String?) { val w: String? = v; get() = if (field != null) field.length.toString() else null }" to
+                listOf("field != null" to "false"),
+        )
+    }
+
+    @Test
+    fun followsAValueOutOfALoopAndThroughAReassignment() {
+        assertChanges(
+            "condition",
+            "fun f(l: List<String?>): Int { var x: String?; var i = 0; " +
+                "while (true) { x = l[i]; if (x != null) break else i++ }; return x.length }" to
+                listOf("x != null" to "false"),
+            "fun f(a: String?, b: String?): Int { var x = a; val y = x; if (y == null) return 0; " +
+                "x = b; if (x != null) return y.length + x.length; return 1 }" to listOf("x != null" to "false"),
+            "fun f(a: String?): Int { var x = a; x = x?.trim(); return when (x) { null -> 0; else -> x.length } }" to emptyList(),
+        )
+    }
+
     private fun assertChanges(operator: String, vararg cases: Pair<String, List<Pair<String, String>>>) {
         val source = cases.withIndex().joinToString("\n") { (index, case) -> "object Case$index { ${case.first} }" }
         val changesByLine = compile(directory, operators = listOf(operator), jvm = source).manifest

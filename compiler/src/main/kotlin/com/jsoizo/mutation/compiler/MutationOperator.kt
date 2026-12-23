@@ -47,8 +47,7 @@ internal class MutationContext(
         if (element is IrTypeOperatorCall && element.operator.name.startsWith("IMPLICIT_")) return rangeOf(element.argument)
         val own = SourceRange(element.startOffset, element.endOffset)
         if (own.start < 0 || own.end !in own.start..source.length) return null
-        val receiver = element.operands().mapNotNull(::rangeOf).minByOrNull { it.start }
-        if (receiver == null || receiver.end > own.start) return own
+        val receiver = element.operands().mapNotNull(::rangeOf).filter { it.end <= own.start }.minByOrNull { it.start } ?: return own
 
         val closing = source.codeOffsets(SourceRange(receiver.end, own.start)).count { source[it] == ')' }
         val start = generateSequence(receiver.start) { source.lastIndexOf('(', it - 1) }.elementAt(closing)

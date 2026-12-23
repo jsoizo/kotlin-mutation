@@ -36,6 +36,11 @@ class ConditionMutationTest {
     }
 
     @Test
+    fun keepsOneOfTwoOperandsWithTheSameText() {
+        assertEquals(listOf("a && a" to "a"), changes("logical-operand", "fun same(a: Boolean) = a && a"))
+    }
+
+    @Test
     fun fixesWhenBranchesToFalseUnlessNothingElseCanMatch() {
         val changes = changes(
             "condition",

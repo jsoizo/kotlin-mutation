@@ -6,11 +6,13 @@ import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrBranch
+import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
 import org.jetbrains.kotlin.ir.expressions.IrElseBranch
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrGetField
 import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrLoop
@@ -48,8 +50,9 @@ private fun MutationContext.narrowings(condition: IrExpression, outcome: Boolean
         condition.symbol == builtIns.booleanNotSymbol -> narrowings(checkNotNull(condition.arguments[0]), !outcome)
         condition.isEquality() -> {
             val (left, right) = condition.arguments.map(::checkNotNull)
-            listOf(left to right, right to left).filter { (_, other) -> other.isKnownNotNull(outcome) }
+            val notNull = listOf(left to right, right to left).filter { (_, other) -> other.isKnownNotNull(outcome) }
                 .flatMap { (operand, _) -> operand.narrowingsIfNotNull() }
+            notNull + condition.comparedToBoolean().flatMap { (operand, value) -> narrowings(operand, outcome == value) }
         }
         else -> emptyList()
     }
@@ -63,6 +66,14 @@ private fun MutationContext.narrowings(condition: IrExpression, outcome: Boolean
     } else {
         emptyList()
     }
+    // `a ?: false` is true only if `a` is not null
+    is IrBlock -> if (condition.origin == IrStatementOrigin.ELVIS) {
+        val fallback = (condition.statements.last() as IrWhen).branches.first().result as? IrConst
+        val left = (condition.statements.first() as IrVariable).initializer
+        if (fallback != null && fallback.value != outcome) left?.narrowingsIfNotNull().orEmpty() else emptyList()
+    } else {
+        emptyList()
+    }
     else -> emptyList()
 }
 
@@ -72,8 +83,11 @@ private fun MutationContext.possibleNarrowings(condition: IrExpression, outcome:
         ?.let { narrowings(it, outcome) + possibleNarrowings(it, outcome) }.orEmpty()
     condition is IrCall && condition.symbol == builtIns.booleanNotSymbol ->
         possibleNarrowings(checkNotNull(condition.arguments[0]), !outcome)
-    condition is IrCall && !condition.isEquality() ->
-        condition.arguments.filterNotNull().filter { it.type.isNullable() }
+    condition is IrCall && condition.isEquality() ->
+        condition.comparedToBoolean().flatMap { (operand, value) -> possibleNarrowings(operand, outcome == value) }
+    // An argument that is already cast was narrowed by an earlier check
+    condition is IrCall ->
+        condition.arguments.filterNotNull().filter { it.type.isNullable() || it !is IrTypeOperatorCall }
             .mapNotNull { argument -> argument.stableValue()?.let { Narrowing(it, type = null) } }
     condition is IrWhen && condition.isLogical ->
         possibleNarrowings(condition.leftOperand, outcome) + possibleNarrowings(condition.rightOperand, outcome)
@@ -92,6 +106,13 @@ private fun IrCall.isEquality() =
     arguments.size == 2 && origin in setOf(
         IrStatementOrigin.EQEQ, IrStatementOrigin.EQEQEQ, IrStatementOrigin.EXCLEQ, IrStatementOrigin.EXCLEQEQ,
     )
+
+/** Returns the operand and the literal of `check() == true` or `check() == false`. */
+private fun IrCall.comparedToBoolean(): List<Pair<IrExpression, Boolean>> {
+    val (left, right) = arguments.map(::checkNotNull)
+    return listOf(left to right, right to left)
+        .mapNotNull { (operand, other) -> ((other as? IrConst)?.value as? Boolean)?.let { operand to it } }
+}
 
 /** Whether comparing with this expression shows that the other side is not null when the comparison is [equal]. */
 private fun IrExpression.isKnownNotNull(equal: Boolean) =
@@ -127,7 +148,8 @@ private fun IrGetValue.immutableInitializer(): IrExpression? =
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun IrExpression.stableValue(): List<IrSymbol>? = when (this) {
-    is IrGetValue -> immutableInitializer()?.stableValue() ?: listOf(symbol)
+    is IrGetValue -> immutableInitializer()?.takeUnless { isCopyOfVariable(it) }?.stableValue() ?: listOf(symbol)
+    is IrGetField -> receiver?.stableValue().orEmpty() + symbol
     is IrGetObjectValue -> listOf(symbol)
     is IrTypeOperatorCall -> if (isImplicit()) argument.stableValue() else null
     is IrCall -> symbol.owner.correspondingPropertySymbol?.takeIf { origin == IrStatementOrigin.GET_PROPERTY }?.let { property ->
@@ -135,6 +157,11 @@ private fun IrExpression.stableValue(): List<IrSymbol>? = when (this) {
     }
     else -> null
 }
+
+/** After `val y = x`, a `var x` can change, but the subject of `when (x)` stands for `x` itself. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrGetValue.isCopyOfVariable(initializer: IrExpression): Boolean =
+    symbol.owner.origin.name != "IR_TEMPORARY_VARIABLE" && ((initializer as? IrGetValue)?.symbol?.owner as? IrVariable)?.isVar == true
 
 private fun IrTypeOperatorCall.isImplicit() = operator.name.startsWith("IMPLICIT_")
 
@@ -159,7 +186,10 @@ private fun MutationContext.runsCast(narrowing: Narrowing, expression: IrExpress
             val runsInBranch = if (outcome) hasCast(narrowing, parent.result) else hasCast(narrowing, later)
             // The code after the branches relied on the skipped side to leave, or to assign another value
             val skipped = if (outcome) later.map { it.result } else listOf(parent.result)
-            runsInBranch || (skipped.any { it.leaves() || it.assigns(narrowing.value.first()) } && runsCastAfter(narrowing, conditional))
+            val run = if (outcome) listOf(parent.result) else later.map { it.result }
+            val changesWhatFollows =
+                skipped.any { it.leaves() || it.assigns(narrowing.value.first()) } || run.any { it.leavesLoop() }
+            runsInBranch || (changesWhatFollows && runsCastAfter(narrowing, conditional))
         }
     }
 }
@@ -193,6 +223,8 @@ private fun IrElement.leaves(): Boolean = when (this) {
     is IrExpression -> type.isNothing()
     else -> false
 }
+
+private fun IrElement.leavesLoop(): Boolean = this is IrBreak || children().any { it.leavesLoop() }
 
 private fun IrElement.assigns(variable: IrSymbol): Boolean =
     (this is IrSetValue && symbol == variable) || children().any { it.assigns(variable) }
