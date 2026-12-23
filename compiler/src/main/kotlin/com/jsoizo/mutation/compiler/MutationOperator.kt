@@ -33,6 +33,8 @@ internal val mutationOperators = listOf(
     booleanLiteralOperator,
     arithmeticOperator,
     incrementOperator,
+    rangeOperator,
+    loopJumpOperator,
 )
 
 internal class MutationOperator(
@@ -77,21 +79,35 @@ internal class MutationContext(
 
     /** Returns the text of [range] after replacing the first [token] in [searched] that is not inside a comment. */
     fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
-        val start = findToken(searched, token) ?: return null
-        return textOf(range.copy(end = start)) + replacement + textOf(range.copy(start = start + token.length))
+        val found = findToken(searched, token) ?: return null
+        return textOf(range.copy(end = found.start)) + replacement + textOf(range.copy(start = found.end))
     }
 
     /** Returns the text of [searched] from the first code after the first [token] that is not inside a comment. */
     fun textAfterToken(searched: SourceRange, token: String): String? {
-        val start = findToken(searched, token) ?: return null
-        return source.codeOffsets(searched.copy(start = start + token.length))
+        val found = findToken(searched, token) ?: return null
+        return source.codeOffsets(searched.copy(start = found.end))
             .firstOrNull { !source[it].isWhitespace() }
             ?.let { textOf(searched.copy(start = it)) }
     }
 
-    /** Returns the offset of the first [token] in [searched] that is not inside a comment. */
-    fun findToken(searched: SourceRange, token: String): Int? =
-        source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) }
+    /** Returns the range of the first [token] in [searched] that is not inside a comment, including its backticks. */
+    fun findToken(searched: SourceRange, token: String): SourceRange? {
+        if (searched.start >= searched.end) return null
+        val lexer = KotlinLexer().apply { start(source, searched.start, searched.end) }
+        val boundaries = buildList {
+            while (lexer.tokenType != null) {
+                add(lexer.tokenStart)
+                lexer.advance()
+            }
+            add(searched.end)
+        }
+        // The lexer splits `?:` into two tokens, so the end of the match can be the end of a later token
+        return boundaries.firstNotNullOfOrNull { start ->
+            listOf(token, "`$token`").map { SourceRange(start, start + it.length) to it }
+                .firstOrNull { (range, text) -> source.startsWith(text, start) && range.end in boundaries }?.first
+        }
+    }
 }
 
 private fun IrElement.operands(): List<IrExpression> = when (this) {
