@@ -131,6 +131,29 @@ class CallRemovalMutationTest {
     }
 
     @Test
+    fun keepsTheLastCallOfAFunctionThatNeedsAResult() {
+        val manifest = compile(
+            directory,
+            operators = listOf("call-removal"),
+            jvm = """
+                fun endless(c: Boolean): Int { run { while (true) { if (c) return 1 } } }
+                fun build(): StringBuilder { StringBuilder().apply { append("x"); return this } }
+                fun nested(c: Boolean, log: MutableList<Int>): Int {
+                    if (c) { return 1 } else { log.run { while (true) { if (isEmpty()) return 3 } } }
+                }
+                fun cleaned(log: MutableList<Int>): Int { try { return 1 } finally { log.clear() } }
+                class Built { constructor(log: MutableList<Int>) { log.add(4) } }
+                fun early(c: Boolean): Int { run { if (c) return 1 }; return 2 }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(
+            listOf("append(\"x\")", "log.clear()", "log.add(4)", "run { if (c) return 1 }"),
+            manifest.map { it.text("original") },
+        )
+    }
+
+    @Test
     fun skipsUsedValuesAssignmentsAndGeneratedCalls() {
         val manifest = compile(
             directory,
@@ -153,6 +176,8 @@ class CallRemovalMutationTest {
                     map.clear()
                     return map.isEmpty()
                 }
+                fun unsigned(n: Int): UInt = n.toUInt()
+                fun valueClass(c: Boolean) { if (c) unsigned(1) else unsigned(2) }
                 fun expressionBody(names: MutableList<String>) = names.clear()
                 fun returned(names: MutableList<String>) { return names.clear() }
             """.trimIndent(),

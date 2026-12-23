@@ -1,14 +1,17 @@
 package com.jsoizo.mutation.compiler
 
+import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irFalse
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irTrue
 import org.jetbrains.kotlin.ir.expressions.IrBranch
+import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrWhen
+import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
 internal val booleanLiteralOperator = MutationOperator(
     id = "boolean-literal",
@@ -31,6 +34,7 @@ private fun MutationContext.isWrittenOperand(literal: IrConst): Boolean = when (
     // A function can end with `while (true)` without a return, so leaving the loop is undefined behavior on Native
     is IrLoop -> parent.condition !== literal || literal.value == false
     is IrBranch -> parent.result === literal && !isShortCircuitResult(parent)
+    is IrCall -> !isConditionOfExhaustiveWhen(parent)
     else -> true
 }
 
@@ -42,4 +46,24 @@ private fun MutationContext.isShortCircuitResult(branch: IrBranch): Boolean {
         IrStatementOrigin.OROR -> branch === operation.branches.first()
         else -> false
     }
+}
+
+/** In `when (a) { true -> 1; false -> 2 }`, a flipped literal would leave one value without a branch. */
+private fun MutationContext.isConditionOfExhaustiveWhen(element: IrElement): Boolean {
+    val branch = parentOf(element) as? IrBranch ?: return false
+    val conditional = parentOf(branch) as? IrWhen ?: return false
+    return when (conditional.origin) {
+        // `true, null -> 1`
+        IrStatementOrigin.OROR -> isConditionOfExhaustiveWhen(conditional)
+        IrStatementOrigin.WHEN -> branch.condition === element && conditional.throwsWithoutMatch()
+        else -> false
+    }
+}
+
+/** An exhaustive `when` without `else` ends in a generated call that throws. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrWhen.throwsWithoutMatch(): Boolean {
+    val lastCall = branches.last().result as? IrCall ?: return false
+    return lastCall.symbol.owner.name.asString() in
+        setOf("noWhenBranchMatchedException", "throwNoWhenBranchMatchedException")
 }

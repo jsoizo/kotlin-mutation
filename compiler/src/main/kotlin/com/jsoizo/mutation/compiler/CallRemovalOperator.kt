@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.IrBuilder
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irUnit
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrBranch
@@ -39,7 +40,7 @@ private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant?
     val call = (expression.coercedToUnit() ?: expression) as? IrCall ?: return null
     if (call.origin != null && call.origin != IrStatementOrigin.INVOKE) return null
     if (call.type.isNothing() || !isValueUnused(expression) || call.initializesOuterVariable()) return null
-    if (expression.type.isValueClass()) return null
+    if (expression.type.isValueClass() || isEndOfFunctionWithResult(expression)) return null
     val range = rangeOf(call) ?: return null
 
     return Mutant("CallRemoval", range, "Unit") { current ->
@@ -60,6 +61,16 @@ private fun MutationContext.isValueUnused(element: IrElement): Boolean = when (v
     is IrBranch -> parent.result === element && isValueUnused(parent)
     // Other origins are parts of `?.`, `?:`, `&&`, and `||`
     is IrWhen -> parent.origin in setOf(IrStatementOrigin.IF, IrStatementOrigin.WHEN) && isValueUnused(parent)
+    else -> false
+}
+
+/** Without `run { while (true) { … } }` at its end, a function would return no value, which is undefined behavior on Native. */
+private fun MutationContext.isEndOfFunctionWithResult(element: IrElement): Boolean = when (val parent = parentOf(element)) {
+    is IrBlockBody ->
+        parent.statements.last() === element && (parentOf(parent) as? IrSimpleFunction)?.returnType?.isUnit() == false
+    is IrContainerExpression -> parent.statements.last() === element && isEndOfFunctionWithResult(parent)
+    is IrTry -> parent.finallyExpression !== element && isEndOfFunctionWithResult(parent)
+    is IrTypeOperatorCall, is IrCatch, is IrBranch, is IrWhen -> isEndOfFunctionWithResult(parent)
     else -> false
 }
 
