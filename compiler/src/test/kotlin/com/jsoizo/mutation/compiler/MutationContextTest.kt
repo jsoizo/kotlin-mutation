@@ -60,6 +60,34 @@ class MutationContextTest {
     }
 
     @Test
+    fun coversQualifiersAndReceiversOfJavaMembers() {
+        val conditions = listOf(
+            "System.getProperty(\"a\").isEmpty()",
+            "java.io.File.separator.isEmpty()",
+            "Outer.Nested().ok()",
+            "Color.RED.ok()",
+            "kotlin.collections.listOf(1).isEmpty()",
+            "points[0].x.equals(1)",
+            "ok(1..points.size)",
+        )
+        val functions = conditions.withIndex().joinToString("\n") { (index, condition) ->
+            "fun f$index(points: Array<Point>) = if ($condition) 1 else 2"
+        }
+        val manifest = compile(
+            directory,
+            jvm = """
+                import java.awt.Point
+                class Outer { class Nested { fun ok() = true } }
+                enum class Color { RED; fun ok() = true }
+                fun ok(range: IntRange) = true
+            """.trimIndent() + "\n" + functions,
+            plugin = testPlugin(directory, BranchConditionRegistrar::class),
+        ).manifest
+
+        assertEquals(conditions, manifest.map { it.text("original") })
+    }
+
+    @Test
     fun ignoresCodeGeneratedByTheCompiler() {
         val manifest = compile(
             directory,
