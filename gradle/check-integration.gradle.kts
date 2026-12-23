@@ -53,7 +53,6 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         val verdicts = listOf("KILLED", "SURVIVED", "NO_COVERAGE")
         val probes = mapOf(
             "reset-environment" to verdicts,
-            "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
             "cross-target" to verdicts,
             "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
         )
@@ -66,7 +65,12 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         }
 
         val scenarios = if (requested == null) {
-            mapOf("verdicts" to verdicts, "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"))
+            mapOf(
+                "verdicts" to verdicts,
+                "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"),
+                "test-process-crash" to verdicts,
+                "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
+            )
         } else {
             mapOf(requested to probes.getValue(requested))
         }
@@ -141,7 +145,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             }
             val failure = if (scenario == "failing-baseline") baseline else mutants.singleOrNull { it["status"] == "KILLED" }
             if (failure != null) {
-                val failedTests = listOf("integration.LimitsTest.checksBoundary()[jvm]")
+                val failedTests = listOf("integration.LimitsTest.checksBoundary()[jvm]").takeIf { scenario != "test-process-crash" }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0

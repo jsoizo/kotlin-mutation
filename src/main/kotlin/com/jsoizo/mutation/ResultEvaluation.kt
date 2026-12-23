@@ -3,7 +3,7 @@ package com.jsoizo.mutation
 internal fun evaluateCompletedTestRun(
     exitCode: Int,
     testResults: TestResults,
-    testTaskFailed: Boolean,
+    testRunFailed: Boolean,
     hits: Set<Int>,
     log: String,
 ): TestExecution {
@@ -11,7 +11,7 @@ internal fun evaluateCompletedTestRun(
     return when {
         exitCode == 1 && failedTests.isNotEmpty() ->
             TestExecution.Failed(log, hits, tests, KillCause.TestFailures(failedTests))
-        exitCode == 1 && testTaskFailed ->
+        exitCode == 1 && testRunFailed ->
             TestExecution.Failed(log, hits, tests, KillCause.TestTaskFailure)
         exitCode != 0 || failedTests.isNotEmpty() ->
             TestExecution.Error(log, "Gradle exited with $exitCode, XML reported ${failedTests.size} failures")

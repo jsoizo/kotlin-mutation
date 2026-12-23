@@ -4,10 +4,16 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestListener
+import org.gradle.api.tasks.testing.TestResult
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.internal.testing.KotlinTestRunnerListener
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
+
+internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
 
 internal fun configureWorker(project: Project) {
     val compilerJar = compilerResource(project.getKotlinPluginVersion())
@@ -46,6 +52,8 @@ internal fun configureWorker(project: Project) {
         task.reports.junitXml.required.set(true)
         task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
         task.ignoreFailures = false
+        val failureRecorder = TestRunFailureRecorder(testRunFailureFile(work, target))
+        task.addTestListener(failureRecorder)
         val environment = mapOf(
             ACTIVE_ID_ENV to project.providers.gradleProperty(ACTIVE_ID_PROPERTY).get(),
             HITS_ENV to project.providers.gradleProperty(HITS_PROPERTY).get(),
@@ -53,13 +61,38 @@ internal fun configureWorker(project: Project) {
         task.inputs.properties(environment)
         when (task) {
             is Test -> task.environment(environment)
-            is KotlinNativeTest -> environment.forEach { (key, value) -> task.environment(key, value) }
+            is KotlinNativeTest -> {
+                environment.forEach { (key, value) -> task.environment(key, value) }
+                task.addRunListener(failureRecorder)
+            }
             else -> throw GradleException("Unsupported test task: ${task.path}")
         }
     }
     project.tasks.register(BUILD_TASK) { task ->
         // Mapping the provider instead would also depend on the test task itself
         task.dependsOn(project.tasks.named(mutationTarget.testTask).get().taskDependencies)
+    }
+}
+
+private class TestRunFailureRecorder(private val marker: File) : TestListener, KotlinTestRunnerListener {
+    override fun beforeSuite(suite: TestDescriptor) {
+        // A timed-out run that is still being cancelled can record its failure after the runner has cleared the marker
+        if (suite.parent == null) marker.delete()
+    }
+
+    override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+    override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) = Unit
+
+    override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+        if (suite.parent == null && result.resultType == TestResult.ResultType.FAILURE) record()
+    }
+
+    // On Kotlin/Native, the root suite succeeds if the process crashes outside a test, such as in @AfterClass
+    override fun runningFailure(failure: Error) = record()
+
+    private fun record() {
+        marker.parentFile.mkdirs()
+        marker.createNewFile()
     }
 }
 

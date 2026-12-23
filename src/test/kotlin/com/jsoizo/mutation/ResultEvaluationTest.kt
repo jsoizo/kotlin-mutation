@@ -11,7 +11,7 @@ class ResultEvaluationTest {
     private val log = "jvm/1.log"
 
     @Test
-    fun observedTestFailuresTakePrecedenceOverTheTaskFailureMarker() {
+    fun observedTestFailuresTakePrecedenceOverTheTestRunFailure() {
         assertEquals(
             TestExecution.Failed(log, setOf(1), tests, KillCause.TestFailures(failedTests)),
             evaluateCompletedTestRun(1, TestResults(tests, failedTests), true, setOf(1), log),

@@ -26,6 +26,7 @@ internal class MutationRunner(
 ) {
     private val manifest = instrumentedBuild.resolve("mutation/$target.json").toPath()
     private val resultsDirectory = instrumentedBuild.resolve("test-results/${target}Test").toPath()
+    private val testRunFailure = testRunFailureFile(instrumentedBuild, target).toPath()
     private val logDirectory = output.resolve(target)
 
     fun run(): TargetResult {
@@ -97,19 +98,16 @@ internal class MutationRunner(
         val log = logDirectory.resolve("$activeId.log")
         return try {
             deleteTestResults(resultsDirectory)
+            Files.deleteIfExists(testRunFailure)
             val (exitCode, hits) =
                 runGradle(gradleCommand + listOf(testTaskPath, "--rerun"), instrumentedBuild, log, activeId, timeoutSeconds)
             if (exitCode == null) return TestExecution.Timeout(log.path, hits, timeoutSeconds)
 
             val testResults = readTestResults(resultsDirectory)
-            val testTaskFailed = exitCode == 1 && testResults.failedTests.isEmpty() && reportsTaskFailure(log)
-            evaluateCompletedTestRun(exitCode, testResults, testTaskFailed, hits, log.path)
+            evaluateCompletedTestRun(exitCode, testResults, Files.exists(testRunFailure), hits, log.path)
         } catch (error: Exception) {
             if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
             TestExecution.Error(log.path, error.reportMessage())
         }
     }
-
-    private fun reportsTaskFailure(log: File): Boolean =
-        log.useLines { lines -> lines.any { "Execution failed for task '$testTaskPath'" in it } }
 }
