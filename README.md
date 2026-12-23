@@ -7,6 +7,11 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | Code | Mutations |
 | --- | --- |
 | `<`, `<=`, `>`, `>=` | Switch whether the comparison includes its boundary (`<` ↔ `<=`, `>` ↔ `>=`) |
+| Calls whose value is unused, such as `list.add(1)` or `require(x > 0)` | Skip the call and its arguments; the report shows `Unit` as the replacement |
+| `true`, `false` | Flip the literal |
+| `+`, `-`, `*`, `/`, `%`, unary `-` on numeric primitives | `+` ↔ `-`, `*` ↔ `/`, `%` → `*`, `-x` → `x` |
+| `++`, `--` on numeric primitives | `++` ↔ `--`, both prefix and postfix |
+| `+=`, `-=`, `*=`, `/=`, `%=` on numeric primitives | `+=` ↔ `-=`, `*=` ↔ `/=`, `%=` → `*=` |
 
 ## Try the sample
 
@@ -105,6 +110,9 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 - Supports only JVM and macOS Arm64 targets.
 - Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
+- Does not skip calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`.
+- Does not flip `true` in `while (true)` or remove the sign of a literal such as `-1`.
+- Does not mutate arithmetic on `Char`, unsigned integers, or classes with their own operators.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.

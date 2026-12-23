@@ -84,6 +84,45 @@ class EmbeddedMutantsTest {
     }
 
     @Test
+    fun combinesEveryOperatorInNestedExpressions() {
+        val program = compile(
+            directory,
+            jvm = """
+                class Cart(val prices: IntArray, var visits: Int = 0) {
+                    fun total(limit: Int, log: MutableList<String>, verbose: Boolean = false): Int {
+                        var sum = 0
+                        for (index in prices.indices) {
+                            sum += prices[index] * 2 - if (prices[index]++ * 2 > limit + 1) visits++ else 0
+                            if (verbose || sum > 9) log.add("sum " + (sum - 1))
+                        }
+                        return sum
+                    }
+                }
+                fun main() {
+                    val cart = Cart(intArrayOf(3, 4), visits = 1)
+                    val log = mutableListOf<String>()
+                    println("total " + cart.total(6, log))
+                    println("cart " + cart.prices.toList() + cart.visits)
+                    println("log " + log)
+                }
+            """.trimIndent(),
+        )
+        val original = listOf("total 13", "cart [4, 5]2", "log [sum 12]")
+        assertEquals(original, program.run(mutationId = null).output)
+        assertEquals(original, program.run(mutationId = 0).output)
+
+        val outputs = program.manifest.associate { (it.text("original") to it.text("replacement")) to program.run(it.id).output }
+        val expected = mapOf(
+            ("false" to "true") to listOf("total 13", "cart [4, 5]2", "log [sum 5, sum 12]"),
+            ("limit + 1" to "limit - 1") to listOf("total 11", "cart [4, 5]3", "log [sum 10]"),
+            ("prices[index]++" to "prices[index]--") to listOf("total 13", "cart [2, 3]2", "log [sum 12]"),
+            ("visits++" to "visits--") to listOf("total 13", "cart [4, 5]0", "log [sum 12]"),
+            ("""log.add("sum " + (sum - 1))""" to "Unit") to listOf("total 13", "cart [4, 5]2", "log []"),
+        )
+        assertEquals(expected, outputs.filterKeys { it in expected })
+    }
+
+    @Test
     fun unboxesANullLeftOperandBeforeEvaluatingTheRightOne() {
         val program = compile(
             directory,

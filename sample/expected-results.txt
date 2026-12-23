@@ -1,5 +1,22 @@
+jvm src/commonMain/kotlin/Boarding.kt:10:55 KILLED false → true
+jvm src/commonMain/kotlin/Boarding.kt:12:44 KILLED (row - 1) * 6 + seat → (row - 1) * 6 - seat
+jvm src/commonMain/kotlin/Boarding.kt:12:44 KILLED (row - 1) * 6 → (row - 1) / 6
+jvm src/commonMain/kotlin/Boarding.kt:12:45 KILLED row - 1 → row + 1
+jvm src/commonMain/kotlin/Boarding.kt:14:54 SURVIVED actual - scheduled → actual + scheduled
+jvm src/commonMain/kotlin/Boarding.kt:18:29 KILLED total += weight → total -= weight
+jvm src/commonMain/kotlin/Boarding.kt:24:9 KILLED number++ → number--
+jvm src/commonMain/kotlin/Boarding.kt:28:37 NO_COVERAGE -offset → offset
+jvm src/commonMain/kotlin/Boarding.kt:5:21 KILLED order.add(it) → Unit
+jvm src/commonMain/kotlin/Boarding.kt:5:5 KILLED names.forEach { order.add(it) } → Unit
+jvm src/commonMain/kotlin/Boarding.kt:6:5 SURVIVED order.sort() → Unit
 jvm src/commonMain/kotlin/Logic.kt:17:12 KILLED index < limit → index <= limit
+jvm src/commonMain/kotlin/Logic.kt:18:36 KILLED available++ → available--
+jvm src/commonMain/kotlin/Logic.kt:19:9 KILLED index++ → index--
 jvm src/commonMain/kotlin/Logic.kt:27:12 TIMEOUT boarded < passengers → boarded <= passengers
+jvm src/commonMain/kotlin/Logic.kt:28:20 TIMEOUT boarded + 10 → boarded - 10
+jvm src/commonMain/kotlin/Logic.kt:29:9 KILLED groups++ → groups--
+jvm src/commonMain/kotlin/Logic.kt:35:26 KILLED 1 + totalStopsUntil(minOf(stop + 1, lastStop), lastStop) → 1 - totalStopsUntil(minOf(stop + 1, lastStop), lastStop)
+jvm src/commonMain/kotlin/Logic.kt:35:52 KILLED stop + 1 → stop - 1
 jvm src/commonMain/kotlin/Logic.kt:35:9 KILLED stop < lastStop → stop <= lastStop
 jvm src/commonMain/kotlin/Logic.kt:39:53 KILLED suitcase.weight > 23 → suitcase.weight >= 23
 jvm src/commonMain/kotlin/Logic.kt:3:44 KILLED hour < 17 → hour <= 17
@@ -8,9 +25,27 @@ jvm src/commonMain/kotlin/Logic.kt:43:58 KILLED name < other → name <= other
 jvm src/commonMain/kotlin/Logic.kt:5:48 SURVIVED age < 12 → age <= 12
 jvm src/commonMain/kotlin/Logic.kt:7:41 KILLED weight < 10 → weight <= 10
 jvm src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE temperature < 15 → temperature <= 15
+jvm src/jvmMain/kotlin/CoatCheck.kt:4:5 NO_COVERAGE check(!needsCoat(15)) → Unit
 jvm src/jvmMain/kotlin/Connection.kt:3:54 KILLED latency < 100 → latency <= 100
+macosArm64 src/commonMain/kotlin/Boarding.kt:10:55 KILLED false → true
+macosArm64 src/commonMain/kotlin/Boarding.kt:12:44 KILLED (row - 1) * 6 + seat → (row - 1) * 6 - seat
+macosArm64 src/commonMain/kotlin/Boarding.kt:12:44 KILLED (row - 1) * 6 → (row - 1) / 6
+macosArm64 src/commonMain/kotlin/Boarding.kt:12:45 KILLED row - 1 → row + 1
+macosArm64 src/commonMain/kotlin/Boarding.kt:14:54 SURVIVED actual - scheduled → actual + scheduled
+macosArm64 src/commonMain/kotlin/Boarding.kt:18:29 KILLED total += weight → total -= weight
+macosArm64 src/commonMain/kotlin/Boarding.kt:24:9 KILLED number++ → number--
+macosArm64 src/commonMain/kotlin/Boarding.kt:28:37 NO_COVERAGE -offset → offset
+macosArm64 src/commonMain/kotlin/Boarding.kt:5:21 KILLED order.add(it) → Unit
+macosArm64 src/commonMain/kotlin/Boarding.kt:5:5 KILLED names.forEach { order.add(it) } → Unit
+macosArm64 src/commonMain/kotlin/Boarding.kt:6:5 SURVIVED order.sort() → Unit
 macosArm64 src/commonMain/kotlin/Logic.kt:17:12 KILLED index < limit → index <= limit
+macosArm64 src/commonMain/kotlin/Logic.kt:18:36 KILLED available++ → available--
+macosArm64 src/commonMain/kotlin/Logic.kt:19:9 KILLED index++ → index--
 macosArm64 src/commonMain/kotlin/Logic.kt:27:12 TIMEOUT boarded < passengers → boarded <= passengers
+macosArm64 src/commonMain/kotlin/Logic.kt:28:20 TIMEOUT boarded + 10 → boarded - 10
+macosArm64 src/commonMain/kotlin/Logic.kt:29:9 KILLED groups++ → groups--
+macosArm64 src/commonMain/kotlin/Logic.kt:35:26 KILLED 1 + totalStopsUntil(minOf(stop + 1, lastStop), lastStop) → 1 - totalStopsUntil(minOf(stop + 1, lastStop), lastStop)
+macosArm64 src/commonMain/kotlin/Logic.kt:35:52 KILLED stop + 1 → stop - 1
 macosArm64 src/commonMain/kotlin/Logic.kt:35:9 KILLED stop < lastStop → stop <= lastStop
 macosArm64 src/commonMain/kotlin/Logic.kt:39:53 KILLED suitcase.weight > 23 → suitcase.weight >= 23
 macosArm64 src/commonMain/kotlin/Logic.kt:3:44 KILLED hour < 17 → hour <= 17

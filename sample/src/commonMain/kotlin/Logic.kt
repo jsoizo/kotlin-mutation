@@ -25,7 +25,7 @@ fun boardingGroups(passengers: Int): Int {
     var groups = 0
     var boarded = 0
     while (boarded < passengers) {
-        boarded = minOf(boarded + 10, passengers)
+        boarded = (boarded + 10).coerceIn(0, passengers)
         groups++
     }
     return groups
