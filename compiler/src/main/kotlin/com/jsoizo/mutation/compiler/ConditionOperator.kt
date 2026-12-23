@@ -40,8 +40,9 @@ private fun MutationContext.conditionMutant(condition: IrExpression, fixed: Bool
     }
 }
 
+/** An exhaustive `when` without `else` ends in a generated call that throws. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun MutationContext.throwsWithoutMatch(conditional: IrWhen): Boolean {
+internal fun MutationContext.throwsWithoutMatch(conditional: IrWhen): Boolean {
     val lastCall = conditional.branches.last().result as? IrCall ?: return false
     return lastCall.symbol == builtIns.noWhenBranchMatchedExceptionSymbol ||
         lastCall.symbol.owner.fqNameWhenAvailable?.asString() == "kotlin.internal.throwNoWhenBranchMatchedException"

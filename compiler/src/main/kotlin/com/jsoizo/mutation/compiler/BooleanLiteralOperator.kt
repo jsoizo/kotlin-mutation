@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irFalse
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irTrue
+import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrBranch
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
@@ -11,8 +12,7 @@ import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrWhen
-import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
-import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+import org.jetbrains.kotlin.ir.types.isNullable
 
 internal val booleanLiteralOperator = MutationOperator(
     id = "boolean-literal",
@@ -24,7 +24,7 @@ private fun MutationContext.booleanLiteralMutant(literal: IrConst): Mutant? {
     val value = literal.value as? Boolean ?: return null
     val range = rangeOf(literal) ?: return null
     // A reference to a `const val` is a constant with the range of the reference
-    if (textOf(range) != "$value" || !isWrittenOperand(literal)) return null
+    if (textOf(range) != "$value" || !isWrittenOperand(literal) || isPartOfRequiredCheck(literal, value)) return null
 
     return Mutant("BooleanLiteral", range, "${!value}") { current ->
         ir.irIfThenElse(literal.type, select(), if (value) ir.irFalse() else ir.irTrue(), current)
@@ -71,10 +71,14 @@ private fun MutationContext.isConditionOfExhaustiveWhen(element: IrElement): Boo
     }
 }
 
-/** An exhaustive `when` without `else` ends in a generated call that throws. */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun MutationContext.throwsWithoutMatch(conditional: IrWhen): Boolean {
-    val lastCall = conditional.branches.last().result as? IrCall ?: return false
-    return lastCall.symbol == builtIns.noWhenBranchMatchedExceptionSymbol ||
-        lastCall.symbol.owner.fqNameWhenAvailable?.asString() == "kotlin.internal.throwNoWhenBranchMatchedException"
+/** The check can also be written as `x?.isNotEmpty() ?: false` or `x.isNullOrEmpty() == false`. */
+private fun MutationContext.isPartOfRequiredCheck(literal: IrConst, value: Boolean): Boolean {
+    val comparison = parentOf(literal) as? IrCall
+    if (comparison?.origin == IrStatementOrigin.EQEQ) {
+        val operand = comparison.arguments.first { it !== literal } ?: return false
+        // `a == true` and `a == false` both show that a nullable `a` is not null
+        return !operand.type.isNullable() && listOf(true, false).any { breaksSmartCast(comparison, it) }
+    }
+    val elvis = parentOf(literal)?.let(::parentOf)?.let(::parentOf) as? IrBlock
+    return elvis?.origin == IrStatementOrigin.ELVIS && breaksSmartCast(elvis, !value)
 }
