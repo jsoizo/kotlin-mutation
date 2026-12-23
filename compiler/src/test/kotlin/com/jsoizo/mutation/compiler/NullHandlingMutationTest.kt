@@ -12,6 +12,22 @@ class NullHandlingMutationTest {
     private val nullOperators = listOf("elvis", "safe-call", "safe-cast")
 
     @Test
+    fun skipsFallbackThatRequiresTheLeftSideToBeNull() {
+        val program = compile(
+            directory,
+            operators = nullOperators,
+            jvm = """
+                fun fallback(x: Nothing?) = "empty"
+                fun label(x: String?) = x ?: fallback(x)
+                fun other(x: String?) = x ?: x.orEmpty()
+                fun main() { println(label("value") + other("!")) }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("x ?: x.orEmpty()" to "x.orEmpty()"), program.manifest.changes())
+        assertEquals(listOf("value!"), program.run(program.manifest.single().id).output)
+    }
+
+    @Test
     fun recordsRangeAndReplacementOfTheWholeExpression() {
         val manifest = compile(
             directory,
