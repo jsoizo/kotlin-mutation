@@ -67,8 +67,14 @@ internal object MutationReport {
                 body {
                     h1 { +"Kotlin mutation report" }
                     p {
-                        +targets.entries.joinToString(" · ") { (name, target) ->
-                            "$name baseline: ${target.baseline.status}"
+                        +targets.entries.joinToString(" · ") { (name, target) -> target.headline(name) }
+                    }
+                    targets.forEach { (name, target) ->
+                        if (target.skippedSources.isNotEmpty()) {
+                            p {
+                                +"$name skipped sources outside the module directory: "
+                                +target.skippedSources.joinToString(", ")
+                            }
                         }
                     }
                     main {
@@ -94,7 +100,7 @@ internal object MutationReport {
                                         }
                                         targets.forEach { (name, target) ->
                                             val mutant = mutants[name]
-                                            val reason = if (mutant == null) target.manifestError else mutant.reason
+                                            val reason = if (mutant == null) target.manifestError?.summary else mutant.reason
                                             val status = mutant?.status?.name ?: if (reason == null) "ABSENT" else ReportStatus.ERROR.name
                                             td {
                                                 span(status) { +status }

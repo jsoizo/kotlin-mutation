@@ -52,13 +52,20 @@ internal sealed interface KillCause {
     data object TestTaskFailure : KillCause
 }
 
-internal data class TargetResult(
-    val baseline: BaselineResult,
-    val mutants: List<MutantResult>,
-    val manifestError: String? = null,
-) {
+internal sealed interface TargetResult {
     val failed: Boolean
-        get() = baseline !is BaselineResult.Passed || mutants.any { it.verdict is MutationVerdict.Error }
+
+    data class ManifestUnavailable(val summary: String, val cause: String, val log: String) : TargetResult {
+        override val failed get() = true
+    }
+
+    data class ManifestLoaded(
+        val baseline: BaselineResult,
+        val mutants: List<MutantResult>,
+        val skippedSources: List<String>,
+    ) : TargetResult {
+        override val failed get() = baseline !is BaselineResult.Passed || mutants.any { it.verdict is MutationVerdict.Error }
+    }
 }
 
 internal data class MutantResult(

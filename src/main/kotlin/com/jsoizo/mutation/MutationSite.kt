@@ -1,10 +1,15 @@
 package com.jsoizo.mutation
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-@SerialName("com.jsoizo.mutation.MutationRunner.MutationSite")
+internal data class MutationManifest(val mutations: List<MutationSite>, val skippedSources: List<String>) {
+    init {
+        require(mutations.distinctBy { it.id }.size == mutations.size) { "duplicate mutant id" }
+    }
+}
+
+@Serializable
 internal data class MutationSite(
     val id: Int,
     val file: String,

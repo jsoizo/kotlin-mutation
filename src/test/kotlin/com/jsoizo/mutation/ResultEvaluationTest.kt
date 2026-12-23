@@ -1,6 +1,5 @@
 package com.jsoizo.mutation
 
-import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -23,32 +22,17 @@ class ResultEvaluationTest {
     }
 
     @Test
-    fun passingBaselineRequiresAValidManifestContainingEveryRecordedHit() {
+    fun passingBaselineRequiresAnUnchangedManifestContainingEveryRecordedHit() {
         val run = TestExecution.Passed(baseline.log, baseline.hits, baseline.tests)
 
-        assertEquals(baseline, evaluateBaseline(run, Result.success(setOf(1, 2))))
+        assertEquals(baseline, evaluateBaseline(run, setOf(1, 2), sitesUnchanged = true))
         assertEquals(
             BaselineResult.Error("baseline recorded hit IDs absent from manifest", baseline.log),
-            evaluateBaseline(run, Result.success(setOf(2))),
+            evaluateBaseline(run, setOf(2), sitesUnchanged = true),
         )
         assertEquals(
-            BaselineResult.Error("invalid manifest: IOException", baseline.log),
-            evaluateBaseline(run, Result.failure(IOException())),
-        )
-    }
-
-    @Test
-    fun baselineRunFailureTakesPrecedenceOverInvalidManifest() {
-        val invalidManifest = Result.failure<Set<Int>>(IOException("unreadable"))
-        val run = TestExecution.Failed(baseline.log, baseline.hits, tests, KillCause.TestFailures(failedTests))
-
-        assertEquals(
-            BaselineResult.Error("baseline tests failed", baseline.log, failedTests),
-            evaluateBaseline(run, invalidManifest),
-        )
-        assertEquals(
-            BaselineResult.Timeout(baseline.log, 180),
-            evaluateBaseline(TestExecution.Timeout(baseline.log, emptySet(), 180), invalidManifest),
+            BaselineResult.Error("mutation sites changed during the baseline", baseline.log),
+            evaluateBaseline(run, setOf(1, 2), sitesUnchanged = false),
         )
     }
 

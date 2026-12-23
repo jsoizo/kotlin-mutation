@@ -117,7 +117,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "Unexpected report schema or targets in $reportFile."
             }
             val jvm = targets["jvm"] as Map<*, *>
-            val baseline = jvm["baseline"] as Map<*, *>
+            val baseline = (jvm["baseline"] as Map<*, *>?).orEmpty()
             val mutants = (jvm["mutants"] as List<*>).map { it as Map<*, *> }
             val expectedBaseline = if (scenario == "failing-baseline") "ERROR" else "PASSED"
             requireOutcome(baseline["status"] == expectedBaseline) {
@@ -128,7 +128,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             if (postTestRun != null) {
                 val expectedActionFailures = expected.filterValues { it == "ERROR" }.keys
                 val actionFailures = mutants.filter { it["original"] in expectedActionFailures }
-                val logs = actionFailures.mapNotNull { (it["log"] as? String)?.let(::File) }.toSet()
+                val logs = actionFailures.mapNotNull { (it["log"] as? String)?.let { path -> output.resolve(path) } }.toSet()
                 val message = "Fixture post-test action failed ($postTestRun)"
                 requireOutcome(
                     logs.size == expectedActionFailures.size &&

@@ -13,13 +13,16 @@ class MutationReportTest {
 
     private val tests = mapOf(TestCase("Boundary", "equal", skipped = false) to 1)
 
+    private fun manifestLoaded(baseline: BaselineResult, mutants: List<MutantResult>, skippedSources: List<String> = emptyList()) =
+        TargetResult.ManifestLoaded(baseline, mutants, skippedSources)
+
     @Test
     fun writesReportWithOptionalJsonFieldsAndRowsGroupedByMutation() {
         val source = File(directory, "Logic.kt")
         source.writeText("  val less = a < b && c > d  \nval again = e < f\n")
         val output = File(directory, "reports")
         val targets = linkedMapOf(
-            "jvm" to TargetResult(
+            "jvm" to manifestLoaded(
                 BaselineResult.Passed("jvm/0.log", tests, setOf(1)),
                 listOf(
                     MutantResult(
@@ -32,7 +35,7 @@ class MutationReportTest {
                     ),
                 ),
             ),
-            "native<&>" to TargetResult(
+            "native<&>" to manifestLoaded(
                 BaselineResult.Passed("native/0.log", tests, setOf(3)),
                 listOf(
                     MutantResult(
@@ -40,6 +43,7 @@ class MutationReportTest {
                         MutationVerdict.Error("expected <hit>", log = "native/3.log"),
                     ),
                 ),
+                skippedSources = listOf("../shared/<Linked>.kt"),
             ),
         )
 
@@ -67,7 +71,8 @@ class MutationReportTest {
                     {"id": 3, "file": "Logic.kt", "line": 1, "column": 14, "endLine": 1, "endColumn": 19,
                      "mutatorName": "EqualityOperator", "original": "a < b", "replacement": "a <= b", "status": "ERROR",
                      "reason": "expected <hit>", "log": "native/3.log"}
-                  ]
+                  ],
+                  "skippedSources": ["../shared/<Linked>.kt"]
                 }
               }
             }
@@ -78,6 +83,7 @@ class MutationReportTest {
 
         val html = File(output, "report.html").readText()
         assertTrue(html.contains("<th>Source</th><th>jvm</th><th>native&lt;&amp;&gt;</th>"))
+        assertTrue("<p>native&lt;&amp;&gt; skipped sources outside the module directory: ../shared/&lt;Linked&gt;.kt</p>" in html)
         assertTrue(html.contains("jvm baseline: PASSED · native&lt;&amp;&gt; baseline: PASSED"))
         val firstRow = """<tr><td><small>Logic.kt:1:14</small><code>val less = a &lt; b &amp;&amp; c &gt; d</code>""" +
             """<small>EqualityOperator</small><code>a &lt; b → a &lt;= b</code></td>""" +
@@ -98,7 +104,7 @@ class MutationReportTest {
             verdict: MutationVerdict, endLine: Int = 1,
         ) = MutantResult(MutationSite(id, "Logic.kt", 1, 1, endLine, endColumn, mutatorName, original, replacement), verdict)
         val targets = linkedMapOf(
-            "jvm" to TargetResult(
+            "jvm" to manifestLoaded(
                 BaselineResult.Passed("jvm/0.log", tests, setOf(1, 2, 3, 5)),
                 listOf(
                     mutant(
@@ -114,7 +120,7 @@ class MutationReportTest {
                     mutant(4, 7, "<NULL>", "a ?: b", "b", MutationVerdict.NoCoverage),
                 ),
             ),
-            "native" to TargetResult(
+            "native" to manifestLoaded(
                 BaselineResult.Passed("native/0.log", tests, emptySet()),
                 listOf(mutant(8, 7, "LogicalOperator", "(a ?: b)", "b", MutationVerdict.NoCoverage)),
             ),
@@ -144,7 +150,7 @@ class MutationReportTest {
         val projectDir = File(directory, "project").also { it.mkdir() }
         File(directory, "Outside.kt").writeText("external content")
         val targets = mapOf(
-            "jvm" to TargetResult(
+            "jvm" to manifestLoaded(
                 BaselineResult.Passed("jvm/0.log", tests, emptySet()),
                 listOf(
                     MutantResult(
