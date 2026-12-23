@@ -17,7 +17,7 @@ import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
-internal val mutationOperators = listOf(boundaryOperator)
+internal val mutationOperators = listOf(boundaryOperator, rangeOperator, loopJumpOperator)
 
 internal class MutationOperator(
     val id: String,

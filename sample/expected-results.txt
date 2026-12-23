@@ -8,6 +8,14 @@ jvm src/commonMain/kotlin/Logic.kt:43:58 KILLED name < other → name <= other
 jvm src/commonMain/kotlin/Logic.kt:5:48 SURVIVED age < 12 → age <= 12
 jvm src/commonMain/kotlin/Logic.kt:7:41 KILLED weight < 10 → weight <= 10
 jvm src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE temperature < 15 → temperature <= 15
+jvm src/commonMain/kotlin/Route.kt:11:47 SURVIVED 0..<6 → 0..6
+jvm src/commonMain/kotlin/Route.kt:13:52 NO_COVERAGE 1..158 → 1..<158
+jvm src/commonMain/kotlin/Route.kt:18:30 KILLED break → continue
+jvm src/commonMain/kotlin/Route.kt:27:25 KILLED continue → break
+jvm src/commonMain/kotlin/Route.kt:35:25 NO_COVERAGE continue → break
+jvm src/commonMain/kotlin/Route.kt:37:9 SURVIVED break → continue
+jvm src/commonMain/kotlin/Route.kt:3:43 KILLED 1..gates → 1..<gates
+jvm src/commonMain/kotlin/Route.kt:7:17 KILLED 0 until rows → 0 .. rows
 jvm src/jvmMain/kotlin/Connection.kt:3:54 KILLED latency < 100 → latency <= 100
 macosArm64 src/commonMain/kotlin/Logic.kt:17:12 KILLED index < limit → index <= limit
 macosArm64 src/commonMain/kotlin/Logic.kt:27:12 TIMEOUT boarded < passengers → boarded <= passengers
@@ -19,4 +27,12 @@ macosArm64 src/commonMain/kotlin/Logic.kt:43:58 KILLED name < other → name <= 
 macosArm64 src/commonMain/kotlin/Logic.kt:5:48 SURVIVED age < 12 → age <= 12
 macosArm64 src/commonMain/kotlin/Logic.kt:7:41 SURVIVED weight < 10 → weight <= 10
 macosArm64 src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE temperature < 15 → temperature <= 15
+macosArm64 src/commonMain/kotlin/Route.kt:11:47 SURVIVED 0..<6 → 0..6
+macosArm64 src/commonMain/kotlin/Route.kt:13:52 NO_COVERAGE 1..158 → 1..<158
+macosArm64 src/commonMain/kotlin/Route.kt:18:30 KILLED break → continue
+macosArm64 src/commonMain/kotlin/Route.kt:27:25 KILLED continue → break
+macosArm64 src/commonMain/kotlin/Route.kt:35:25 NO_COVERAGE continue → break
+macosArm64 src/commonMain/kotlin/Route.kt:37:9 SURVIVED break → continue
+macosArm64 src/commonMain/kotlin/Route.kt:3:43 KILLED 1..gates → 1..<gates
+macosArm64 src/commonMain/kotlin/Route.kt:7:17 KILLED 0 until rows → 0 .. rows
 macosArm64 src/macosArm64Main/kotlin/Connection.kt:3:54 KILLED latency < 100 → latency <= 100

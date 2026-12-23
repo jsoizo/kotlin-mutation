@@ -94,6 +94,19 @@ internal val JsonObject.id get() = getValue("id").jsonPrimitive.int
 internal fun JsonObject.text(field: String) = getValue(field).jsonPrimitive.content
 internal fun List<JsonObject>.changes(): List<Pair<String, String>> = map { it.text("original") to it.text("replacement") }
 
+/** Checks that the program prints [original] without a mutation, and returns the lines that each mutant prints instead. */
+internal fun CompiledProgram.changedLines(original: List<String>): List<Pair<String, List<String>>> {
+    assertEquals(original, run(mutationId = null).output)
+    val baseline = run(mutationId = 0)
+    assertEquals(original, baseline.output)
+    assertEquals(manifest.map { it.id }.toSet(), baseline.hits)
+    return manifest.map { mutation ->
+        val output = run(mutation.id).output
+        assertEquals(original.size, output.size, output.joinToString("\n"))
+        "${mutation.text("original")} → ${mutation.text("replacement")}" to output.filterIndexed { index, line -> line != original[index] }
+    }
+}
+
 /** Returns a plugin directory that runs [registrar], which must be a top-level class, instead of the packaged plugin. */
 internal fun testPlugin(directory: File, registrar: KClass<out TestOperatorsRegistrar>): File =
     directory.resolve("plugin").also { plugin ->
