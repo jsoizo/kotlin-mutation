@@ -63,7 +63,7 @@ Each row in `report.html` represents one mutation, showing its location, source 
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
 | `NO_COVERAGE` | The baseline run did not execute this comparison. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
-| `ERROR` | The baseline did not pass, Gradle failed, the mutation sites changed after the baseline, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
+| `ERROR` | The baseline did not pass, Gradle failed, the mutation sites changed during or after the baseline, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
 | `TIMEOUT` | The run reached the mutation and exceeded the time limit (for example, an infinite loop). Counts as detected. If the baseline exceeds its time limit, its status is `TIMEOUT` and the task fails. |
 
 If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `SURVIVED` and `TIMEOUT` mutations do not fail the build.
@@ -82,7 +82,16 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ### JSON report
 
-`report.json` contains a top-level `schemaVersion` (`1`) and a `targets` object. Each target has a `baseline` result and a `mutants` array. Each mutant has these fields:
+`report.json` contains a top-level `schemaVersion` (`1`) and a `targets` object. Each target has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `baseline` | Result of the run without mutations: `status`, `reason`, `log`, and `failedTests`. |
+| `mutants` | Array of mutants, described below. |
+| `manifestError` | Why the list of mutations is unavailable. Present only if `mutants` could not be determined. |
+| `skippedSources` | Kotlin sources outside the module directory, relative to it. Omitted when empty or when `manifestError` is present. |
+
+Each mutant has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -93,14 +102,14 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 | `mutatorName` | Operator category (such as `EqualityOperator`), following [Stryker mutator names](https://stryker-mutator.io/docs/mutation-testing-elements/supported-mutators/) where applicable. |
 | `original`, `replacement` | Source text of the expression before and after mutation (for example, `a < b` and `a <= b`). |
 | `status` | One of `KILLED`, `SURVIVED`, `NO_COVERAGE`, `ERROR`, or `TIMEOUT`. (`ABSENT` appears only in `report.html`.) |
-| `reason`, `log`, `failedTests` | Optional run details. Each field is omitted when not applicable. |
+| `reason`, `log`, `failedTests` | Optional run details. Each field is omitted when not applicable. `log` is relative to the directory of `report.json`. |
 
 ## Limitations
 
 - Supports only JVM and macOS Arm64 targets.
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
 - Skips comparisons in default arguments of `expect` declarations.
-- Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
+- Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source and lists it in the reports.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.
 

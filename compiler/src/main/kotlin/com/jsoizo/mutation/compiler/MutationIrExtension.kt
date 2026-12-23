@@ -31,14 +31,14 @@ internal class MutationIrExtension(
                 }?.symbol ?: error("Kotlin Mutation requires a top-level com.jsoizo.mutation.runtime.select(Int): Boolean")
         }
 
-        val externalSources = sortedSetOf<String>()
+        val skippedSources = sortedSetOf<String>()
         val files = moduleFragment.files.mapNotNull { file ->
             val source = File(file.fileEntry.name).canonicalFile
             val path = source.toPath()
             when {
                 toolsRoot?.let(path::startsWith) == true || !source.isFile -> null
                 !path.startsWith(sourceRoot) -> {
-                    externalSources += source.path
+                    skippedSources += sourceRoot.relativize(path).toFile().invariantSeparatorsPath
                     null
                 }
                 else -> sourceRoot.relativize(path).toFile().invariantSeparatorsPath to file
@@ -52,6 +52,6 @@ internal class MutationIrExtension(
             embedBoundaryMutations(file, found.associate { it.call to ids.getValue(it.mutation) }, select, pluginContext)
         }
 
-        writeMutationManifests(manifest, ids, externalSources)
+        writeMutationManifest(manifest, ids, skippedSources)
     }
 }

@@ -52,13 +52,22 @@ internal sealed interface KillCause {
     data object TestTaskFailure : KillCause
 }
 
-internal data class TargetResult(
-    val baseline: BaselineResult,
-    val mutants: List<MutantResult>,
-    val manifestError: String? = null,
-) {
+internal sealed interface TargetResult {
+    val baseline: BaselineResult
     val failed: Boolean
-        get() = baseline !is BaselineResult.Passed || mutants.any { it.verdict is MutationVerdict.Error }
+
+    /** The run stopped before the baseline because it has no list of mutations. */
+    data class Unmeasured(override val baseline: BaselineResult.Error, val manifestError: String) : TargetResult {
+        override val failed get() = true
+    }
+
+    data class Measured(
+        override val baseline: BaselineResult,
+        val mutants: List<MutantResult>,
+        val skippedSources: List<String>,
+    ) : TargetResult {
+        override val failed get() = baseline !is BaselineResult.Passed || mutants.any { it.verdict is MutationVerdict.Error }
+    }
 }
 
 internal data class MutantResult(

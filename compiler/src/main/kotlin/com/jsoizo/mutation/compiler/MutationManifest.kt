@@ -2,11 +2,11 @@ package com.jsoizo.mutation.compiler
 
 import java.io.File
 import java.util.SortedSet
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 internal data class Mutation(
     val file: String,
@@ -19,14 +19,13 @@ internal data class Mutation(
     val replacement: String,
 )
 
-internal fun writeMutationManifests(manifest: File, ids: Map<Mutation, Int>, externalSources: SortedSet<String>) {
+internal fun writeMutationManifest(manifest: File, ids: Map<Mutation, Int>, skippedSources: SortedSet<String>) {
     manifest.parentFile?.mkdirs()
-    val records = buildJsonArray {
-        ids.forEach { (mutation, id) -> add(mutation.toJson(id)) }
+    val content = buildJsonObject {
+        putJsonArray("mutations") { ids.forEach { (mutation, id) -> add(mutation.toJson(id)) } }
+        putJsonArray("skippedSources") { skippedSources.forEach { add(it) } }
     }
-    manifest.writeText("$records\n")
-    manifest.resolveSibling("${manifest.nameWithoutExtension}-external-sources.json")
-        .writeText(Json.encodeToString(externalSources.toList()) + "\n")
+    manifest.writeText("$content\n")
 }
 
 private fun Mutation.toJson(id: Int): JsonObject = buildJsonObject {

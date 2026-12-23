@@ -35,7 +35,7 @@ internal fun configureWorker(project: Project) {
     compilation.compileTaskProvider.configure { task ->
         task.dependsOn(prepare)
         task.inputs.file(compiler)
-        task.outputs.files(manifest, externalSourcesFile(work, target))
+        task.outputs.file(manifest)
         task.compilerOptions.freeCompilerArgs.addAll(
             "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.absolutePath}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${project.projectDir.absolutePath}",

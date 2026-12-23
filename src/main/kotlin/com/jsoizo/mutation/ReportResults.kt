@@ -1,7 +1,6 @@
 package com.jsoizo.mutation
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 
 internal enum class ReportStatus {
     PASSED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT
@@ -14,7 +13,8 @@ internal data class Report(val schemaVersion: Int, val targets: Map<String, Repo
 internal data class ReportTarget(
     val baseline: ReportOutcome,
     val mutants: List<ReportMutant>,
-    @Transient val manifestError: String? = null,
+    val manifestError: String? = null,
+    val skippedSources: List<String> = emptyList(),
 )
 
 @Serializable
@@ -42,18 +42,21 @@ internal data class ReportMutant(
     val failedTests: List<String>? = null,
 )
 
-internal fun TargetResult.toReport(): ReportTarget = ReportTarget(
-    baseline.toReport(),
-    mutants.map { (site, verdict) ->
-        val outcome = verdict.toReport()
-        ReportMutant(
-            site.id, site.file, site.line, site.column, site.endLine, site.endColumn,
-            site.mutatorName, site.original, site.replacement, outcome.status, outcome.reason, outcome.log,
-            outcome.failedTests,
-        )
-    },
-    manifestError,
-)
+internal fun TargetResult.toReport(): ReportTarget = when (this) {
+    is TargetResult.Unmeasured -> ReportTarget(baseline.toReport(), emptyList(), manifestError)
+    is TargetResult.Measured -> ReportTarget(
+        baseline.toReport(),
+        mutants.map { (site, verdict) ->
+            val outcome = verdict.toReport()
+            ReportMutant(
+                site.id, site.file, site.line, site.column, site.endLine, site.endColumn,
+                site.mutatorName, site.original, site.replacement, outcome.status, outcome.reason, outcome.log,
+                outcome.failedTests,
+            )
+        },
+        skippedSources = skippedSources,
+    )
+}
 
 private fun BaselineResult.toReport(): ReportOutcome = when (this) {
     is BaselineResult.Passed -> ReportOutcome(ReportStatus.PASSED, log = log)

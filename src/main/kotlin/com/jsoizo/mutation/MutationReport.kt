@@ -71,6 +71,14 @@ internal object MutationReport {
                             "$name baseline: ${target.baseline.status}"
                         }
                     }
+                    targets.forEach { (name, target) ->
+                        if (target.skippedSources.isNotEmpty()) {
+                            p {
+                                +"$name skipped sources outside the module directory: "
+                                +target.skippedSources.joinToString(", ")
+                            }
+                        }
+                    }
                     main {
                         table {
                             thead {
