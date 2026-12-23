@@ -160,6 +160,31 @@ class CallRemovalMutationTest {
     }
 
     @Test
+    fun removesCallsWithAnExitWhenTheRestOfTheFunctionNeverCompletes() {
+        val manifest = compile(
+            directory,
+            operators = listOf("call-removal"),
+            jvm = """
+                fun thrown(l: List<Int>): Int { l.forEach { if (it > 1) return it }; throw IllegalStateException() }
+                fun failed(l: List<Int>): Int { l.forEach { if (it > 2) return it }; error("none") }
+                fun branches(l: List<Int>): Int { l.forEach { if (it > 3) return it }; if (l.isEmpty()) return 1 else return 2 }
+                fun caught(l: List<Int>): Int {
+                    l.forEach { if (it > 4) return it }
+                    try { return l.first() } catch (e: Exception) { return 2 }
+                }
+                fun endless(l: List<Int>): Int { while (true) { l.forEach { if (it > 5) return it } } }
+                fun beforeEndless(l: List<Int>): Int { l.forEach { if (it > 6) return it }; while (true) { if (l.size > 3) return 1 } }
+                fun leftLoop(l: List<Int>): Int {
+                    while (true) { l.forEach { if (it > 7) return it }; break }
+                    l.run { while (true) { if (size > 1) return 1 } }
+                }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals((1..6).map { n -> "l.forEach { if (it > $n) return it }" }, manifest.map { it.text("original") })
+    }
+
+    @Test
     fun keepsTheLastCallOfAFunctionThatNeedsAResult() {
         val manifest = compile(
             directory,

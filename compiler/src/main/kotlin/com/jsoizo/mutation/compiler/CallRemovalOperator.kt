@@ -9,10 +9,12 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrBranch
+import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrCatch
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
+import org.jetbrains.kotlin.ir.expressions.IrElseBranch
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrLoop
@@ -82,12 +84,35 @@ private fun MutationContext.canLeaveFunctionWithoutResult(call: IrCall): Boolean
                 return parent.statements.asSequence()
                     .dropWhile { it !== child }
                     .drop(1)
-                    .none { it is IrReturn && it.returnTargetSymbol == function.symbol }
+                    .none { it.neverCompletes() }
             }
         }
+        if (parent is IrLoop && parent.neverCompletes()) return false
         child = parent
     }
     return false
+}
+
+private fun IrElement.neverCompletes(): Boolean = when (this) {
+    is IrLoop -> (condition as? IrConst)?.value == true && !containsBreakOf(this)
+    is IrContainerExpression -> statements.any { it.neverCompletes() }
+    is IrTypeOperatorCall -> argument.neverCompletes()
+    is IrWhen -> branches.last() is IrElseBranch && branches.all { it.result.neverCompletes() }
+    is IrTry -> finallyExpression?.neverCompletes() == true ||
+        tryResult.neverCompletes() && catches.all { it.result.neverCompletes() }
+    is IrExpression -> type.isNothing()
+    else -> false
+}
+
+private fun IrElement.containsBreakOf(loop: IrLoop): Boolean {
+    var found = false
+    acceptChildrenVoid(object : IrVisitorVoid() {
+        override fun visitElement(element: IrElement) {
+            found = found || element is IrBreak && element.loop == loop
+            if (!found) element.acceptChildrenVoid(this)
+        }
+    })
+    return found
 }
 
 private fun IrCall.containsExit(): Boolean {
