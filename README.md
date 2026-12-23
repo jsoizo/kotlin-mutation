@@ -10,7 +10,7 @@ Run the sample with JDK 25; CI also tests JVM-only runs on JDK 17. The `macosArm
 ./gradlew testMutant
 ```
 
-- To run only the JVM target, pass `-Pmutation.targets=jvm`.
+- To run only the JVM target, pass `-Pmutation.targets=jvm`. In your project, use the names of your targets, such as `desktop` for `jvm("desktop")`.
 - To test a specific Kotlin patch version, pass `-Psample.kotlinVersion=2.4.10`.
 
 When the task finishes, open `sample/build/mutation/report.html`.
@@ -97,12 +97,12 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ## Limitations
 
-- Supports only the `jvm` and `macosArm64` targets.
+- Supports only JVM and macOS Arm64 targets. Android targets are not supported.
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
 - Skips comparisons in default arguments of `expect` declarations.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
-- Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.
+- Runs the `testMutant` tasks of one build in sequence, even with `--parallel`. Do not start a second Gradle build in the same checkout during a run. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.
 
 ## License
 

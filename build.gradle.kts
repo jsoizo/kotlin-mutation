@@ -54,6 +54,7 @@ dependencies {
     compileOnly(libs.kotlin.gradle.plugin)
     implementation(libs.kotlinx.html)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.kotlin.gradle.plugin)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.api)
     testRuntimeOnly(libs.junit.engine)
