@@ -4,8 +4,6 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.io.TempDir
 
 class BoundaryMutationTest {
@@ -16,6 +14,7 @@ class BoundaryMutationTest {
     fun recordsRangeAndTextOfTheMutatedExpression() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 fun plain(a: Int, b: Int) = a < b
                 fun commented(a: Int, b: Int) = (a) /* < /* < */ */ < (b)
@@ -39,6 +38,7 @@ class BoundaryMutationTest {
     fun switchesWhetherTheBoundaryIsIncludedForAnyOperands() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 import kotlin.math.abs
                 class Version(val major: Int)
@@ -86,6 +86,7 @@ class BoundaryMutationTest {
     fun ignoresOperatorCharactersInsideComments() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 fun atLeast(a: Int, b: Int) = a /* > <= */ >= b
                 fun above(a: Int, b: Int) = (a // >=
@@ -103,6 +104,7 @@ class BoundaryMutationTest {
     fun recordsNestedComparisonsSeparately() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 fun nested(a: Int, b: Int, c: Int) = (a < b) >= (b > c)
                 fun argument(a: List<Int>, b: Int) = a.count { it <= b } < b
@@ -125,6 +127,7 @@ class BoundaryMutationTest {
     fun recordsComparisonsOnLoopVariablesAndDestructuredParameters() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 fun loopVariable(limit: Int): Boolean {
                     for (i in 10..11) if (i < limit) return true
@@ -148,6 +151,7 @@ class BoundaryMutationTest {
     fun skipsConstantsAnnotationArgumentsAndGeneratedComparisons() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 annotation class Enabled(val value: Boolean, val nested: BooleanArray = [])
                 const val CONSTANT = 1 < 2
@@ -175,6 +179,7 @@ class BoundaryMutationTest {
         }
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             common = "fun upper(a: Int, b: Int) = b < a",
             jvm = "fun plain(a: Int, b: Int) = a < b",
             extraSources = listOf(nested),
@@ -195,6 +200,7 @@ class BoundaryMutationTest {
     fun skipsCopiedExpectDefaultsEvenWhenActualSourceMatches() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             common = "expect fun early(hour: Int, limit: Int, early: Boolean = hour < limit): Boolean",
             jvm = """
                 actual fun early(hour: Int, limit: Int, early: Boolean)/*hour < limit */: Boolean = early && hour < limit
@@ -215,6 +221,7 @@ class BoundaryMutationTest {
     fun skipsDefaultArgumentsOfExpectDeclarations() {
         val manifest = compile(
             directory,
+            operators = listOf("boundary"),
             common = "expect fun early(hour: Int, limit: Int, early: Boolean = hour < limit): Boolean",
             jvm = """
                 actual fun early(hour: Int, limit: Int, early: Boolean): Boolean = early
@@ -236,6 +243,7 @@ class BoundaryMutationTest {
 
         val program = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = "fun plain(a: Int, b: Int) = a < b",
             sourceRoot = module,
             extraSources = listOf(direct, link),
@@ -244,7 +252,4 @@ class BoundaryMutationTest {
         assertEquals(listOf(record(1, 1, 29, 1, 34, "a < b", "a <= b")), program.manifest)
         assertEquals(listOf("../module-shared/Direct.kt", "../module-shared/Linked.kt"), program.skippedSources)
     }
-
-    private fun List<JsonObject>.changes(): List<Pair<String, String>> =
-        map { it.getValue("original").jsonPrimitive.content to it.getValue("replacement").jsonPrimitive.content }
 }

@@ -32,7 +32,6 @@ private val boundaryChanges = listOf(
 
 internal val boundaryOperator = MutationOperator(
     id = "boundary",
-    mutatorName = "EqualityOperator",
     enabledByDefault = true,
     find = { expression -> listOfNotNull((expression as? IrCall)?.let(::boundaryMutant)) },
 )
@@ -44,11 +43,10 @@ private fun MutationContext.boundaryMutant(call: IrCall): Mutant? {
 
     val range = rangeOf(call) ?: return null
     val (left, right) = call.sourceOperands() ?: return null
-    val operatorStart = source.operatorOffset(original.token, left.endOffset, right.startOffset) ?: return null
-    val replacement = textOf(range.copy(end = operatorStart)) + changed.token +
-        textOf(range.copy(start = operatorStart + original.token.length))
+    val betweenOperands = SourceRange(left.endOffset, right.startOffset)
+    val replacement = replaceToken(range, betweenOperands, original.token, changed.token) ?: return null
 
-    return Mutant(range, replacement) { current ->
+    return Mutant("EqualityOperator", range, replacement) { current ->
         val operands = moveArgumentsToTemporaries(call)
         val changedCall = ir.irCall(changedFunction).apply {
             operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
@@ -69,15 +67,4 @@ private fun IrCall.sourceOperands(): Pair<IrExpression, IrExpression>? {
     val receiver = argumentOf(IrParameterKind.ExtensionReceiver) ?: argumentOf(IrParameterKind.DispatchReceiver) ?: return null
     val argument = argumentOf(IrParameterKind.Regular) ?: return null
     return receiver to argument
-}
-
-private tailrec fun String.operatorOffset(token: String, index: Int, endIndex: Int, commentDepth: Int = 0): Int? = when {
-    index !in 0..<endIndex -> null
-    startsWith("/*", index) -> operatorOffset(token, index + 2, endIndex, commentDepth + 1)
-    commentDepth > 0 && startsWith("*/", index) -> operatorOffset(token, index + 2, endIndex, commentDepth - 1)
-    commentDepth > 0 -> operatorOffset(token, index + 1, endIndex, commentDepth)
-    startsWith("//", index) ->
-        operatorOffset(token, indexOf('\n', index).takeIf { it >= 0 } ?: endIndex, endIndex)
-    this[index] in "<>" -> index.takeIf { substring(index, endIndex).takeWhile { it in "<>=" } == token }
-    else -> operatorOffset(token, index + 1, endIndex)
 }

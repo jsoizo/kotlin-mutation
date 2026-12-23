@@ -95,7 +95,8 @@ tasks.register("checkSample") {
         val actual = results.flatMap { (target, result) ->
             ((result as Map<*, *>)["mutants"] as List<*>).map { mutant ->
                 val fields = mutant as Map<*, *>
-                "$target ${fields["file"]}:${fields["line"]}:${fields["column"]} ${fields["status"]}"
+                val change = "${fields["original"]} → ${fields["replacement"]}".replace("\n", "\\n")
+                "$target ${fields["file"]}:${fields["line"]}:${fields["column"]} ${fields["status"]} $change"
             }
         }.sorted()
         val targets = requested ?: results.keys

@@ -16,6 +16,7 @@ private const val PLUGIN_ID = "com.jsoizo.kotlin-mutation"
 internal val manifestPath = CompilerConfigurationKey.create<File>("Kotlin Mutation manifest path")
 internal val sourceRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation source root")
 internal val toolsRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation tools root")
+internal val operatorIds = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation operator ids")
 
 class MutationCommandLineProcessor : CommandLineProcessor {
     override val pluginId = PLUGIN_ID
@@ -23,9 +24,17 @@ class MutationCommandLineProcessor : CommandLineProcessor {
         CliOption("manifest", "<absolute path>", "Output path for the mutation manifest", required = true),
         CliOption("sourceRoot", "<absolute path>", "Project directory used to compute relative source paths", required = true),
         CliOption("toolsRoot", "<absolute path>", "Directory of Kotlin Mutation support sources to exclude", required = false),
+        CliOption(
+            "operator", "<id>", "Mutation operator to use instead of the default ones",
+            required = false, allowMultipleOccurrences = true,
+        ),
     )
 
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
+        if (option.optionName == "operator") {
+            configuration.add(operatorIds, value)
+            return
+        }
         val key = when (option.optionName) {
             "manifest" -> manifestPath
             "sourceRoot" -> sourceRootPath
@@ -48,6 +57,9 @@ class MutationCompilerPluginRegistrar : CompilerPluginRegistrar() {
         val manifest = configuration.get(manifestPath) ?: return
         val sourceRoot = configuration.getNotNull(sourceRootPath)
         val toolsRoot = configuration.get(toolsRootPath)
-        IrGenerationExtension.registerExtension(MutationIrExtension(manifest, sourceRoot, toolsRoot))
+        val operators = configuration.get(operatorIds)?.map { id ->
+            requireNotNull(mutationOperators.find { it.id == id }) { "Unknown Kotlin Mutation operator: $id" }
+        } ?: mutationOperators.filter { it.enabledByDefault }
+        IrGenerationExtension.registerExtension(MutationIrExtension(manifest, sourceRoot, toolsRoot, operators))
     }
 }
