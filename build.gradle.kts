@@ -107,3 +107,5 @@ tasks.register("checkSample") {
         }
     }
 }
+
+apply(from = "gradle/check-integration.gradle.kts")
