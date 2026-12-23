@@ -17,6 +17,8 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.lexer.KotlinLexer
+import org.jetbrains.kotlin.lexer.KtTokens
 
 internal val mutationOperators = listOf(boundaryOperator, elvisOperator, safeCallOperator, safeCastOperator)
 
@@ -41,6 +43,8 @@ internal class MutationContext(
     val builtIns: IrBuiltIns,
     private val parents: Map<IrElement, IrElement>,
 ) {
+    private val qualifiedStarts by lazy { source.qualifiedNameStarts() }
+
     fun parentOf(element: IrElement): IrElement? = parents[element]
 
     /** The IR range of `(a).b()` or `System.b()` covers only `b()`, so this extends the range to the start of `(a)` or `System`. */
@@ -49,7 +53,7 @@ internal class MutationContext(
         val own = SourceRange(element.startOffset, element.endOffset)
         if (own.start < 0 || own.end !in own.start..source.length) return null
         val receiver = element.operands().mapNotNull(::rangeOf).minByOrNull { it.start }
-        if (receiver == null || receiver.end > own.start) return own.copy(start = source.qualifiedNameStart(own.start))
+        if (receiver == null || receiver.end > own.start) return own.copy(start = qualifiedStarts[own.start] ?: own.start)
 
         val closing = source.codeOffsets(SourceRange(receiver.end, own.start)).count { source[it] == ')' }
         val start = generateSequence(receiver.start) { source.lastIndexOf('(', it - 1) }.elementAt(closing)
@@ -83,11 +87,25 @@ private fun IrElement.operands(): List<IrExpression> = when (this) {
     else -> emptyList()
 }
 
-private tailrec fun String.qualifiedNameStart(nameStart: Int): Int {
-    val dot = nameStart - 1
-    if (getOrNull(dot) != '.') return nameStart
-    val start = (dot downTo 1).firstOrNull { !this[it - 1].isJavaIdentifierPart() } ?: 0
-    return if (start == dot) nameStart else qualifiedNameStart(start)
+private fun String.qualifiedNameStarts(): Map<Int, Int> = buildMap {
+    val lexer = KotlinLexer()
+    lexer.start(this@qualifiedNameStarts)
+    var nameStart: Int? = null
+    var qualifierStart: Int? = null
+    while (lexer.tokenType != null) {
+        val token = lexer.tokenType
+        if (token !in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET) {
+            if (token == KtTokens.IDENTIFIER) {
+                qualifierStart?.let { put(lexer.tokenStart, it) }
+                nameStart = qualifierStart ?: lexer.tokenStart
+                qualifierStart = null
+            } else {
+                qualifierStart = nameStart.takeIf { token == KtTokens.DOT }
+                nameStart = null
+            }
+        }
+        lexer.advance()
+    }
 }
 
 private fun String.codeOffsets(range: SourceRange): Sequence<Int> = sequence {

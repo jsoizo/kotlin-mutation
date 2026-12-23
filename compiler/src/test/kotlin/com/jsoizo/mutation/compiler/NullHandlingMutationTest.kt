@@ -79,6 +79,8 @@ class NullHandlingMutationTest {
                 fun scope(a: Node?) = a?.let { it.value + 1 }
                 fun operator(a: List<Int>?) = a?.get(0)
                 fun static(a: String) = File(a).parentFile?.name
+                fun qualified() = java.lang.System /* comment */
+                    .getProperty("key")?.length
                 fun multiline(a: Node?) = a // ?.
                     ?.next
             """.trimIndent(),
@@ -87,7 +89,7 @@ class NullHandlingMutationTest {
         assertEquals(
             listOf(
                 "a?.value", "a?.visit()", "a?.value = 3", "a?.value += 3", "a?.value++", "a?.let { it.value + 1 }", "a?.get(0)",
-                "File(a).parentFile?.name", "a // ?.\n    ?.next",
+                "File(a).parentFile?.name", "java.lang.System /* comment */\n    .getProperty(\"key\")?.length", "a // ?.\n    ?.next",
             ).map { it to "null" },
             manifest.changes(),
         )
