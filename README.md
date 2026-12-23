@@ -108,7 +108,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 - Supports only JVM and macOS Arm64 targets.
 - Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
 - Mutates only `Int`, `Long`, `Short`, `Byte`, `Char`, and unsigned ranges written with an operator. Skips `Double` and other `Comparable` ranges, where `..` and `..<` have different types, user-defined range operators, and calls such as `a.rangeTo(b)` and `a.until(b)`.
-- Skips a `break` or `continue` when the swapped jump might not compile, for example when the code after the loop reads a variable that only the rest of the loop body initializes.
+- Skips a `break` or `continue` when later code needs what the swapped jump leaves out: the initialization of a variable, a check that a smart cast depends on, or a `return` from a function that needs a result.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.

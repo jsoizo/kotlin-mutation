@@ -152,6 +152,71 @@ class LoopJumpMutationTest {
     }
 
     @Test
+    fun skipsContinueWhenAFunctionAroundTheLambdaNeedsAResult() {
+        val manifest = compile(
+            directory,
+            operators = listOf("loop-jump"),
+            jvm = """
+                fun later(block: () -> Unit) = block()
+                fun inlined(next: () -> Int?): Int { run { a@ while (true) { val x = next() ?: continue@a; return x } } }
+                fun inlinedTwice(next: () -> Int?): Int {
+                    synchronized(next) { next.apply { b@ while (true) { val x = next() ?: continue@b; return x } } }
+                }
+                fun inlinedInUnit(next: () -> Int?) { run { c@ while (true) { val x = next() ?: continue@c; return } } }
+                fun stored(next: () -> Int?): Int { later { d@ while (true) { val x = next() ?: continue@d; error("") } }; return 1 }
+                class Read { constructor(next: () -> Int?) { e@ while (true) { val x = next() ?: continue@e; return } } }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(listOf("continue@c" to "break@c", "continue@d" to "break@d", "continue@e" to "break@e"), manifest.changes())
+    }
+
+    @Test
+    fun skipsOnlySmartCastsThatTheJumpLoses() {
+        val manifest = compile(
+            directory,
+            operators = listOf("loop-jump"),
+            jvm = """
+                class Box(val item: String?, val size: Int?)
+                object Shared { val item: String? = null }
+                fun property(b: Box, next: () -> Boolean): Int {
+                    a@ while (b.item == null) { if (next()) continue@a; return 1 }
+                    return b.item.length
+                }
+                fun primitiveProperty(b: Box, next: () -> Boolean): Boolean {
+                    b@ while (b.size == null) { if (next()) continue@b; return false }
+                    return b.size > 1
+                }
+                fun objectProperty(next: () -> Boolean): Int {
+                    c@ while (Shared.item == null) { if (next()) continue@c; return 1 }
+                    return Shared.item.length
+                }
+                fun propertyInCondition(next: () -> Box) {
+                    d@ do { val b = next(); if (b.item == null) break@d } while (b.item.length > 1)
+                }
+                fun propertyInEndlessLoop(b: Box, next: () -> Boolean): Int {
+                    e@ while (true) { if (next()) continue@e; if (b.item != null) break }
+                    return b.item.length
+                }
+                fun checkedAfterTheLoop(numbers: List<Int>, o: Any): Int {
+                    f@ for (n in numbers) { if (n < 0) continue@f; println(o.hashCode()) }
+                    return if (o is String) o.length else 1
+                }
+                fun checkedBeforeTheLoop(b: Box, next: () -> Boolean): Int {
+                    if (b.item == null) return 1
+                    g@ while (next()) { if (next()) continue@g; println(b.item) }
+                    return b.item.length
+                }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(
+            listOf("break" to "continue", "continue@f" to "break@f", "continue@g" to "break@g"),
+            manifest.changes(),
+        )
+    }
+
+    @Test
     fun changesTheSameLinesWhenEveryOperatorIsEnabled() {
         val program = compile(
             directory,

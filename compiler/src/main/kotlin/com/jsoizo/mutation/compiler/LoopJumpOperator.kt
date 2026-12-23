@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.ir.builders.irBreak
 import org.jetbrains.kotlin.ir.builders.irContinue
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
@@ -13,14 +14,16 @@ import org.jetbrains.kotlin.ir.expressions.IrBreakContinue
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrContinue
+import org.jetbrains.kotlin.ir.expressions.IrDeclarationReference
 import org.jetbrains.kotlin.ir.expressions.IrDoWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
-import org.jetbrains.kotlin.ir.expressions.IrValueAccessExpression
+import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isUnit
@@ -44,13 +47,16 @@ internal val loopJumpOperator = MutationOperator(
 
 private fun MutationContext.breakMutant(jump: IrBreak): Mutant? {
     val loop = jump.loop
-    if (loop is IrDoWhileLoop && jump.isRequiredBy(loop.condition.descendants())) return null
+    if (loop is IrDoWhileLoop && jump.isRequiredBy(loop.condition.descendants(), checkNotNull(loop.body))) return null
     return jumpMutant(jump, "break", "continue") { ir.irContinue(loop) }
 }
 
 private fun MutationContext.continueMutant(jump: IrContinue): Mutant? {
     val loop = jump.loop
-    if (loop.neverEnds() && !returnsUnit(loop) || jump.isRequiredBy(codeAfter(loop))) return null
+    if (loop.neverEnds() && !canEndAfter(loop)) return null
+    // The code after `while (a == null)` knows only from the condition that `a` is not null
+    val skipped = if (loop.isEndless()) checkNotNull(loop.body) else loop.condition
+    if (jump.isRequiredBy(codeAfter(loop), skipped)) return null
     return jumpMutant(jump, "continue", "break") { ir.irBreak(loop) }
 }
 
@@ -68,11 +74,22 @@ private fun MutationContext.jumpMutant(
 }
 
 /** After such a loop, the compiler requires no `return`, and a function that ends without one has undefined behavior on Native. */
-private fun IrLoop.neverEnds(): Boolean =
-    (condition as? IrConst)?.value == true && descendants().none { it is IrBreak && it.loop == this }
+private fun IrLoop.neverEnds(): Boolean = isEndless() && descendants().none { it is IrBreak && it.loop == this }
 
-private fun MutationContext.returnsUnit(loop: IrLoop): Boolean =
-    ancestorsOf(loop).filterIsInstance<IrFunction>().firstOrNull()?.returnType?.isUnit() ?: true
+private fun IrLoop.isEndless(): Boolean = (condition as? IrConst)?.value == true
+
+/** The loop in `run { while (true) { … } }` can also be the end of the function that calls `run`. */
+private fun MutationContext.canEndAfter(element: IrElement): Boolean {
+    val function = ancestorsOf(element).drop(1).firstOrNull { it is IrFunction } as? IrFunction ?: return true
+    val needsResult = function !is IrConstructor && !function.returnType.isUnit()
+    return !needsResult && (!isInlinedLambda(function) || canEndAfter(function))
+}
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun MutationContext.isInlinedLambda(function: IrFunction): Boolean {
+    val lambda = parentOf(function) as? IrFunctionExpression ?: return false
+    return (parentOf(lambda) as? IrCall)?.symbol?.owner?.isInline == true
+}
 
 private fun MutationContext.codeAfter(loop: IrLoop): List<IrElement> =
     ancestorsOf(loop).takeWhile { it !is IrClass && it !is IrFile }.last()
@@ -80,30 +97,32 @@ private fun MutationContext.codeAfter(loop: IrLoop): List<IrElement> =
 
 private fun MutationContext.ancestorsOf(element: IrElement): Sequence<IrElement> = generateSequence(element, ::parentOf)
 
-/** Whether [code] reads a variable that this jump can leave uninitialized, or has a smart cast that can come from the loop. */
+/** Whether [code] reads a variable that only [skipped] initializes, or has a smart cast that can come from [skipped]. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrBreakContinue.isRequiredBy(code: List<IrElement>): Boolean {
-    val loopElements = loop.descendants()
-    val declaredLater = loopElements.filterIsInstance<IrVariable>().filter { it.startOffset > startOffset }.map { it.symbol }
-    val assigned = loopElements.filterIsInstance<IrSetValue>().map { it.symbol }
+private fun IrBreakContinue.isRequiredBy(code: List<IrElement>, skipped: IrElement): Boolean {
+    val skippedElements = skipped.descendants()
+    val declaredLater = skippedElements.filterIsInstance<IrVariable>().filter { it.startOffset > startOffset }.map { it.symbol }
+    val assigned = skippedElements.filterIsInstance<IrSetValue>().map { it.symbol }
         .filter { (it.owner as? IrVariable)?.initializer == null }
     val uninitialized = (declaredLater + assigned).toSet()
-    val used = loopElements.filterIsInstance<IrValueAccessExpression>().map { it.symbol }.toSet()
+    val checked = skippedElements.symbols().toSet()
+    fun IrExpression.isChecked() = descendants().symbols().let { it.isNotEmpty() && checked.containsAll(it) }
 
     return code.any { element ->
         when (element) {
             is IrGetValue -> element.symbol in uninitialized
-            is IrTypeOperatorCall ->
-                element.operator == IrTypeOperator.IMPLICIT_CAST && (element.argument as? IrGetValue)?.symbol in used
+            is IrTypeOperatorCall -> element.operator == IrTypeOperator.IMPLICIT_CAST && element.argument.isChecked()
             // The operands of a primitive comparison have no IMPLICIT_CAST
             is IrCall -> element.arguments.withIndex().any { (index, argument) ->
-                argument is IrGetValue && argument.symbol in used && argument.type.isMarkedNullable() &&
-                    !element.symbol.owner.parameters[index].type.isMarkedNullable()
+                argument != null && argument.type.isMarkedNullable() &&
+                    !element.symbol.owner.parameters[index].type.isMarkedNullable() && argument.isChecked()
             }
             else -> false
         }
     }
 }
+
+private fun List<IrElement>.symbols(): List<IrSymbol> = filterIsInstance<IrDeclarationReference>().map { it.symbol }
 
 private fun IrElement.descendants(): List<IrElement> = buildList {
     acceptVoid(object : IrVisitorVoid() {
