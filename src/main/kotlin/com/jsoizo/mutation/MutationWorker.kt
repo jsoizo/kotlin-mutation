@@ -17,20 +17,21 @@ internal fun configureWorker(project: Project) {
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
     project.layout.buildDirectory.set(work)
     val tools = work.resolve("tools/$target")
+    val runtime = tools.resolve("runtime")
     val prepare = project.tasks.register("prepareMutationTools") { task ->
         task.inputs.property("target", target)
         task.inputs.property("compilerJar", compilerJar)
         task.outputs.dir(tools)
         task.doLast {
             extract(compilerJar, tools.resolve("compiler.jar"))
-            extract("common.kt", tools.resolve("shared/Select.kt"))
-            extract(mutationTarget.runtimeSource, tools.resolve("platform/Env.kt"))
+            extract("common.kt", runtime.resolve("Select.kt"))
+            extract(mutationTarget.runtimeSource, runtime.resolve("Env.kt"))
         }
     }
     val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
     val compilation = kotlin.targets.getByName(target).compilations.getByName("main")
-    kotlin.sourceSets.getByName("commonMain").kotlin.srcDir(tools.resolve("shared"))
-    compilation.defaultSourceSet.kotlin.srcDir(tools.resolve("platform"))
+    // commonMain would also expose the runtime to compilations of other targets
+    compilation.defaultSourceSet.kotlin.srcDir(prepare.map { runtime })
     val manifest = work.resolve("mutation/$target.json")
     val compiler = tools.resolve("compiler.jar")
     compilation.compileTaskProvider.configure { task ->
