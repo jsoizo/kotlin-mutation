@@ -13,9 +13,9 @@ import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 
 private const val PLUGIN_ID = "com.jsoizo.kotlin-mutation"
-private val manifestPath = CompilerConfigurationKey.create<File>("Kotlin Mutation manifest path")
-private val sourceRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation source root")
-private val toolsRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation tools root")
+internal val manifestPath = CompilerConfigurationKey.create<File>("Kotlin Mutation manifest path")
+internal val sourceRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation source root")
+internal val toolsRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation tools root")
 
 class MutationCommandLineProcessor : CommandLineProcessor {
     override val pluginId = PLUGIN_ID

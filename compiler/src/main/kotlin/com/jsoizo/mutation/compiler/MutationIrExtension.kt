@@ -3,6 +3,8 @@ package com.jsoizo.mutation.compiler
 import java.io.File
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+import org.jetbrains.kotlin.ir.IrFileEntry
+import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -14,6 +16,7 @@ internal class MutationIrExtension(
     private val manifest: File,
     sourceRoot: File,
     toolsRoot: File?,
+    private val operators: List<MutationOperator> = mutationOperators.filter { it.enabledByDefault },
 ) : IrGenerationExtension {
     private val sourceRoot = sourceRoot.canonicalFile.toPath()
     private val toolsRoot = toolsRoot?.canonicalFile?.toPath()
@@ -45,13 +48,34 @@ internal class MutationIrExtension(
             }
         }.sortedBy { (path, _) -> path }
 
-        val comparisons = files.map { (path, file) -> file to findBoundaryComparisons(path, file, builtIns) }
-        val mutations = comparisons.flatMap { (_, found) -> found.map { it.mutation } }.distinct()
-        val ids = mutations.withIndex().associate { (index, mutation) -> mutation to index + 1 }
-        comparisons.filter { (_, found) -> found.isNotEmpty() }.forEach { (file, found) ->
-            embedBoundaryMutations(file, found.associate { it.call to ids.getValue(it.mutation) }, select, pluginContext)
+        val mutantsByFile = files.map { (path, file) ->
+            val context = MutationContext(file.normalizedSource(), builtIns)
+            file to context.findMutants(file, operators).map { it to context.describe(it, path, file.fileEntry) }
+        }
+        val ids = mutantsByFile.flatMap { (_, mutants) -> mutants.map { (_, mutation) -> mutation } }.distinct()
+            .withIndex().associate { (index, mutation) -> mutation to index + 1 }
+        mutantsByFile.filter { (_, mutants) -> mutants.isNotEmpty() }.forEach { (file, mutants) ->
+            val mutantsByTarget = mutants.groupBy(
+                { (found, _) -> found.target },
+                { (found, mutation) -> IdentifiedMutant(ids.getValue(mutation), found.mutant) },
+            )
+            embedMutants(file, mutantsByTarget, select, pluginContext)
         }
 
         writeMutationManifest(manifest, ids, skippedSources)
     }
+}
+
+/** IR offsets count each line break as one character and leave out the byte order mark. */
+private fun IrFile.normalizedSource(): String =
+    File(fileEntry.name).readText().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+
+private fun MutationContext.describe(found: FoundMutant, path: String, entry: IrFileEntry): Mutation {
+    val range = found.mutant.range
+    val start = entry.getLineAndColumnNumbers(range.start)
+    val end = entry.getLineAndColumnNumbers(range.end)
+    return Mutation(
+        path, start.line + 1, start.column + 1, end.line + 1, end.column + 1,
+        found.operator.mutatorName, textOf(range), found.mutant.replacement,
+    )
 }
