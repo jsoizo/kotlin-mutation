@@ -122,6 +122,29 @@ class BoundaryMutationTest {
     }
 
     @Test
+    fun recordsComparisonsOnLoopVariablesAndDestructuredParameters() {
+        val manifest = compile(
+            directory,
+            jvm = """
+                fun loopVariable(limit: Int): Boolean {
+                    for (i in 10..11) if (i < limit) return true
+                    return false
+                }
+                fun destructuredLoop(pairs: List<Pair<Int, Int>>, limit: Int): Boolean {
+                    for ((x, _) in pairs) if (x > limit) return true
+                    return false
+                }
+                fun destructuredLambda(limit: Int) = listOf(10 to 0).any { (x, _) -> x <= limit }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(
+            listOf("i < limit" to "i <= limit", "x > limit" to "x >= limit", "x <= limit" to "x < limit"),
+            manifest.changes(),
+        )
+    }
+
+    @Test
     fun skipsConstantsAnnotationArgumentsAndGeneratedComparisons() {
         val manifest = compile(
             directory,
