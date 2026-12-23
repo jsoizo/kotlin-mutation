@@ -7,6 +7,9 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | Code | Mutations |
 | --- | --- |
 | `<`, `<=`, `>`, `>=` | Switch whether the comparison includes its boundary (`<` ↔ `<=`, `>` ↔ `>=`) |
+| `a ?: b` | Always use `b`; `a` is still evaluated |
+| `a?.b`, `a?.b()`, `a?.b = c` | Always return `null` without accessing `b`; `a` is still evaluated |
+| `a as? T` | Always return `null`; `a` is still evaluated |
 
 ## Try the sample
 
@@ -67,7 +70,7 @@ Each row in `report.html` represents one mutation, showing its location, source 
 | --- | --- |
 | `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. |
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
-| `NO_COVERAGE` | The baseline run never reached the mutation. |
+| `NO_COVERAGE` | The baseline run never reached the mutation, or never in a state where it could change the result. For example, `a ?: b` and `a?.b` count as reached only when `a` is not `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
 | `ERROR` | The baseline did not pass, Gradle failed (for example, in a `doLast` action after the tests passed), the mutation sites changed during the run, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
 | `TIMEOUT` | The run reached the mutation and exceeded the time limit (for example, an infinite loop). Counts as detected. If the baseline exceeds its time limit, its status is `TIMEOUT` and the task fails. |
@@ -105,6 +108,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 - Supports only JVM and macOS Arm64 targets.
 - Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
+- Skips a `?.` or `as?` directly followed by `?:` or another `?.`, because the change to the later operator gives the same result: `a?.b ?: c` has one mutation, `c`.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.
