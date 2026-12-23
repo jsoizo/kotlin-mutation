@@ -31,23 +31,21 @@ internal class MutationRunner(
     fun run(): TargetResult {
         Files.deleteIfExists(manifestFile)
         val log = logDirectory.resolve("build.log")
-        prepare(log)?.let {
-            return TargetResult.Unmeasured(
-                it, "Could not load the mutation manifest because the preparation build failed.",
+        prepare(log)?.let { cause ->
+            return TargetResult.ManifestUnavailable(
+                "Could not load the mutation manifest because the preparation build failed.", cause, reportPath(log),
             )
         }
         val manifest = try {
             readManifest()
         } catch (error: Exception) {
-            val manifestError = when (error) {
+            val summary = when (error) {
                 is NoSuchFileException -> "The mutation manifest file is missing."
                 is IOException -> "The mutation manifest file could not be read."
                 is IllegalArgumentException -> "The mutation manifest file is invalid."
                 else -> throw error
             }
-            return TargetResult.Unmeasured(
-                BaselineResult.Error("invalid manifest: ${error.reportMessage()}", reportPath(log)), manifestError,
-            )
+            return TargetResult.ManifestUnavailable(summary, error.reportMessage(), reportPath(log))
         }
         val sites = manifest.mutations.sortedBy { it.id }
         fun sitesUnchanged(): Boolean = try {
@@ -73,7 +71,7 @@ internal class MutationRunner(
             }
             MutantResult(site, verdict)
         }
-        return TargetResult.Measured(baseline, outcomes, manifest.skippedSources)
+        return TargetResult.ManifestLoaded(baseline, outcomes, manifest.skippedSources)
     }
 
     private fun readManifest(): MutationManifest = Json.decodeFromString(Files.readString(manifestFile))
@@ -81,15 +79,11 @@ internal class MutationRunner(
     // Reports are copied to other machines, for example as CI artifacts
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
-    private fun prepare(log: File): BaselineResult.Error? = try {
+    private fun prepare(log: File): String? = try {
         val exitCode = runGradle(gradleCommand + buildTaskPath, instrumentedBuild, log, 0, null).exitCode
-        if (exitCode == 0) {
-            null
-        } else {
-            BaselineResult.Error("preparation build failed: Gradle exited with $exitCode", reportPath(log))
-        }
+        if (exitCode == 0) null else "Gradle exited with $exitCode"
     } catch (error: IOException) {
-        BaselineResult.Error("preparation build could not run: ${error.reportMessage()}", reportPath(log))
+        error.reportMessage()
     }
 
     private fun runTests(activeId: Int, timeoutSeconds: Int): TestExecution {

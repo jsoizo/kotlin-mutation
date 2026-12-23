@@ -11,11 +11,14 @@ internal data class Report(val schemaVersion: Int, val targets: Map<String, Repo
 
 @Serializable
 internal data class ReportTarget(
-    val baseline: ReportOutcome,
+    val baseline: ReportOutcome? = null,
     val mutants: List<ReportMutant>,
-    val manifestError: String? = null,
+    val manifestError: ReportManifestError? = null,
     val skippedSources: List<String> = emptyList(),
 )
+
+@Serializable
+internal data class ReportManifestError(val summary: String, val cause: String, val log: String)
 
 @Serializable
 internal data class ReportOutcome(
@@ -43,8 +46,9 @@ internal data class ReportMutant(
 )
 
 internal fun TargetResult.toReport(): ReportTarget = when (this) {
-    is TargetResult.Unmeasured -> ReportTarget(baseline.toReport(), emptyList(), manifestError)
-    is TargetResult.Measured -> ReportTarget(
+    is TargetResult.ManifestUnavailable ->
+        ReportTarget(mutants = emptyList(), manifestError = ReportManifestError(summary, cause, log))
+    is TargetResult.ManifestLoaded -> ReportTarget(
         baseline.toReport(),
         mutants.map { (site, verdict) ->
             val outcome = verdict.toReport()
@@ -57,6 +61,9 @@ internal fun TargetResult.toReport(): ReportTarget = when (this) {
         skippedSources = skippedSources,
     )
 }
+
+internal fun ReportTarget.headline(name: String): String =
+    manifestError?.let { "$name: ${it.summary} ${it.cause}" } ?: "$name baseline: ${baseline?.status}"
 
 private fun BaselineResult.toReport(): ReportOutcome = when (this) {
     is BaselineResult.Passed -> ReportOutcome(ReportStatus.PASSED, log = log)

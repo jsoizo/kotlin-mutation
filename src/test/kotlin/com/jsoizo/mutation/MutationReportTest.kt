@@ -13,8 +13,8 @@ class MutationReportTest {
 
     private val tests = mapOf(TestCase("Boundary", "equal", skipped = false) to 1)
 
-    private fun measured(baseline: BaselineResult, mutants: List<MutantResult>, skippedSources: List<String> = emptyList()) =
-        TargetResult.Measured(baseline, mutants, skippedSources)
+    private fun manifestLoaded(baseline: BaselineResult, mutants: List<MutantResult>, skippedSources: List<String> = emptyList()) =
+        TargetResult.ManifestLoaded(baseline, mutants, skippedSources)
 
     @Test
     fun writesReportWithOptionalJsonFieldsAndRowsGroupedByMutation() {
@@ -22,7 +22,7 @@ class MutationReportTest {
         source.writeText("  val less = a < b && c > d  \nval again = e < f\n")
         val output = File(directory, "reports")
         val targets = linkedMapOf(
-            "jvm" to measured(
+            "jvm" to manifestLoaded(
                 BaselineResult.Passed("jvm/0.log", tests, setOf(1)),
                 listOf(
                     MutantResult(
@@ -35,7 +35,7 @@ class MutationReportTest {
                     ),
                 ),
             ),
-            "native<&>" to measured(
+            "native<&>" to manifestLoaded(
                 BaselineResult.Passed("native/0.log", tests, setOf(3)),
                 listOf(
                     MutantResult(
@@ -104,7 +104,7 @@ class MutationReportTest {
             verdict: MutationVerdict, endLine: Int = 1,
         ) = MutantResult(MutationSite(id, "Logic.kt", 1, 1, endLine, endColumn, mutatorName, original, replacement), verdict)
         val targets = linkedMapOf(
-            "jvm" to measured(
+            "jvm" to manifestLoaded(
                 BaselineResult.Passed("jvm/0.log", tests, setOf(1, 2, 3, 5)),
                 listOf(
                     mutant(
@@ -120,7 +120,7 @@ class MutationReportTest {
                     mutant(4, 7, "<NULL>", "a ?: b", "b", MutationVerdict.NoCoverage),
                 ),
             ),
-            "native" to measured(
+            "native" to manifestLoaded(
                 BaselineResult.Passed("native/0.log", tests, emptySet()),
                 listOf(mutant(8, 7, "LogicalOperator", "(a ?: b)", "b", MutationVerdict.NoCoverage)),
             ),
@@ -150,7 +150,7 @@ class MutationReportTest {
         val projectDir = File(directory, "project").also { it.mkdir() }
         File(directory, "Outside.kt").writeText("external content")
         val targets = mapOf(
-            "jvm" to measured(
+            "jvm" to manifestLoaded(
                 BaselineResult.Passed("jvm/0.log", tests, emptySet()),
                 listOf(
                     MutantResult(

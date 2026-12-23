@@ -79,7 +79,7 @@ class MutationPlugin : Plugin<Project> {
                     "Mutation testing skipped $target source $path because it resolves outside the module directory.",
                 )
             }
-            project.logger.lifecycle("$target baseline: ${report.baseline.status}")
+            project.logger.lifecycle(report.headline(target))
             report.mutants.forEach {
                 project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
             }
