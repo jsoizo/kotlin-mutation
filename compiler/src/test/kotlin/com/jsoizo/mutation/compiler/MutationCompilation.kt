@@ -94,6 +94,29 @@ internal val JsonObject.id get() = getValue("id").jsonPrimitive.int
 internal fun JsonObject.text(field: String) = getValue(field).jsonPrimitive.content
 internal fun List<JsonObject>.changes(): List<Pair<String, String>> = map { it.text("original") to it.text("replacement") }
 
+/**
+ * Checks that the program prints [original] while no mutant is active, and that each mutant changes only the given lines.
+ * A line is identified by its first word.
+ */
+internal fun CompiledProgram.assertMutantOutputs(
+    original: List<String>,
+    vararg mutants: Pair<Pair<String, String>, List<String>>,
+) {
+    assertEquals(original, run(mutationId = null).output)
+    val baseline = run(mutationId = 0)
+    assertEquals(original, baseline.output)
+    assertEquals(manifest.map { it.id }.toSet(), baseline.hits)
+
+    fun changed(lines: List<String>): List<String> {
+        val byFirstWord = lines.associateBy { it.substringBefore(' ') }
+        return original.map { line -> byFirstWord[line.substringBefore(' ')] ?: line }
+    }
+    assertEquals(
+        mutants.map { (change, lines) -> change to changed(lines) },
+        manifest.changes().zip(manifest.map { run(it.id).output }),
+    )
+}
+
 /** Checks that the program prints [original] without a mutation, and returns the lines that each mutant prints instead. */
 internal fun CompiledProgram.changedLines(original: List<String>): List<Pair<String, List<String>>> {
     assertEquals(original, run(mutationId = null).output)

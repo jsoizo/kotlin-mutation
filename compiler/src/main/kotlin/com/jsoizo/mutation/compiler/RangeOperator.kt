@@ -1,8 +1,5 @@
 package com.jsoizo.mutation.compiler
 
-import org.jetbrains.kotlin.ir.builders.irCall
-import org.jetbrains.kotlin.ir.builders.irGet
-import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
@@ -47,11 +44,7 @@ private fun MutationContext.rangeMutant(call: IrCall): Mutant? {
         replaced
     }
     return Mutant("RangeOperator", range, replacement) { current ->
-        val operands = moveArgumentsToTemporaries(call)
-        val changedCall = ir.irCall(changedFunction).apply {
-            operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
-        }
-        ir.irIfThenElse(call.type, select(), changedCall, current)
+        callInstead(call, changedFunction, current)
     }
 }
 

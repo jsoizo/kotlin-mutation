@@ -5,20 +5,37 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.IrBlockBuilder
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irGet
+import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irInt
 import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFieldAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrMemberAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.lexer.KotlinLexer
+import org.jetbrains.kotlin.lexer.KtTokens
 
-internal val mutationOperators = listOf(boundaryOperator, rangeOperator, loopJumpOperator)
+internal val mutationOperators = listOf(
+    boundaryOperator,
+    conditionOperator,
+    logicalOperandOperator,
+    negationOperator,
+    elvisOperator,
+    safeCallOperator,
+    safeCastOperator,
+    callRemovalOperator,
+    booleanLiteralOperator,
+    arithmeticOperator,
+    incrementOperator,
+    rangeOperator,
+    loopJumpOperator,
+)
 
 internal class MutationOperator(
     val id: String,
@@ -41,15 +58,17 @@ internal class MutationContext(
     val builtIns: IrBuiltIns,
     private val parents: Map<IrElement, IrElement>,
 ) {
+    private val qualifiedStarts by lazy { source.qualifiedNameStarts() }
+
     fun parentOf(element: IrElement): IrElement? = parents[element]
 
-    /** The IR range of `(a).b()` covers only `b()`, so this extends the range to the start of the receiver. */
+    /** The IR range of `(a).b()` or `System.b()` covers only `b()`, so this extends the range to the start of `(a)` or `System`. */
     fun rangeOf(element: IrElement): SourceRange? {
         if (element is IrTypeOperatorCall && element.operator.name.startsWith("IMPLICIT_")) return rangeOf(element.argument)
         val own = SourceRange(element.startOffset, element.endOffset)
         if (own.start < 0 || own.end !in own.start..source.length) return null
-        val receiver = element.operands().mapNotNull(::rangeOf).minByOrNull { it.start }
-        if (receiver == null || receiver.end > own.start) return own
+        val receiver = element.operands().mapNotNull(::rangeOf).filter { it.end <= own.start }.minByOrNull { it.start }
+            ?: return own.copy(start = qualifiedStarts[own.start] ?: own.start)
 
         val closing = source.codeOffsets(SourceRange(receiver.end, own.start)).count { source[it] == ')' }
         val start = generateSequence(receiver.start) { source.lastIndexOf('(', it - 1) }.elementAt(closing)
@@ -58,28 +77,65 @@ internal class MutationContext(
 
     fun textOf(range: SourceRange): String = source.substring(range.start, range.end)
 
+    /** Returns the text of [range] after replacing the first [token] in [searched] that is not inside a comment. */
     fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
-        val start = maxOf(range.start, searched.start)
-        val end = minOf(range.end, searched.end)
-        if (start >= end) return null
+        val found = findToken(searched, token) ?: return null
+        return textOf(range.copy(end = found.start)) + replacement + textOf(range.copy(start = found.end))
+    }
 
-        val lexer = KotlinLexer().apply { start(source, start, end) }
-        val escapedToken = "`$token`"
-        while (lexer.tokenType != null) {
-            val text = lexer.tokenText
-            if (text == token || text == escapedToken) {
-                return textOf(range.copy(end = lexer.tokenStart)) + replacement + textOf(range.copy(start = lexer.tokenEnd))
+    /** Returns the text of [searched] from the first code after the first [token] that is not inside a comment. */
+    fun textAfterToken(searched: SourceRange, token: String): String? {
+        val found = findToken(searched, token) ?: return null
+        return source.codeOffsets(searched.copy(start = found.end))
+            .firstOrNull { !source[it].isWhitespace() }
+            ?.let { textOf(searched.copy(start = it)) }
+    }
+
+    /** Returns the range of the first [token] in [searched] that is not inside a comment, including its backticks. */
+    fun findToken(searched: SourceRange, token: String): SourceRange? {
+        if (searched.start >= searched.end) return null
+        val lexer = KotlinLexer().apply { start(source, searched.start, searched.end) }
+        val boundaries = buildList {
+            while (lexer.tokenType != null) {
+                add(lexer.tokenStart)
+                lexer.advance()
             }
-            lexer.advance()
+            add(searched.end)
         }
-        return null
+        // The lexer splits `?:` into two tokens, so the end of the match can be the end of a later token
+        return boundaries.firstNotNullOfOrNull { start ->
+            listOf(token, "`$token`").map { SourceRange(start, start + it.length) to it }
+                .firstOrNull { (range, text) -> source.startsWith(text, start) && range.end in boundaries }?.first
+        }
     }
 }
 
 private fun IrElement.operands(): List<IrExpression> = when (this) {
     is IrMemberAccessExpression<*> -> arguments.filterNotNull()
+    is IrFieldAccessExpression -> listOfNotNull(receiver)
     is IrBlock -> listOfNotNull((statements.firstOrNull() as? IrVariable)?.initializer.takeIf { origin == IrStatementOrigin.SAFE_CALL })
     else -> emptyList()
+}
+
+private fun String.qualifiedNameStarts(): Map<Int, Int> = buildMap {
+    val lexer = KotlinLexer()
+    lexer.start(this@qualifiedNameStarts)
+    var nameStart: Int? = null
+    var qualifierStart: Int? = null
+    while (lexer.tokenType != null) {
+        val token = lexer.tokenType
+        if (token !in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET) {
+            if (token == KtTokens.IDENTIFIER) {
+                qualifierStart?.let { put(lexer.tokenStart, it) }
+                nameStart = qualifierStart ?: lexer.tokenStart
+                qualifierStart = null
+            } else {
+                qualifierStart = nameStart.takeIf { token == KtTokens.DOT }
+                nameStart = null
+            }
+        }
+        lexer.advance()
+    }
 }
 
 private fun String.codeOffsets(range: SourceRange): Sequence<Int> = sequence {
@@ -109,5 +165,14 @@ internal class MutationBuilder(
         // With the type of the argument, a null Integer from Java would fail only after the next argument is evaluated
         val type = call.symbol.owner.parameters[index].type
         ir.irTemporary(checkNotNull(argument), irType = type).also { call.arguments[index] = ir.irGet(it) }
+    }
+
+    /** Calls [changedFunction] with the arguments of [call] instead of evaluating [current] while the mutant is active. */
+    fun callInstead(call: IrCall, changedFunction: IrSimpleFunctionSymbol, current: IrExpression): IrExpression {
+        val operands = moveArgumentsToTemporaries(call)
+        val changedCall = ir.irCall(changedFunction).apply {
+            operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
+        }
+        return ir.irIfThenElse(call.type, select(), changedCall, current)
     }
 }
