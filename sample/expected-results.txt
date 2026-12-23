@@ -17,6 +17,12 @@ jvm src/commonMain/kotlin/Logic.kt:43:58 KILLED name < other → name <= other
 jvm src/commonMain/kotlin/Logic.kt:5:48 SURVIVED age < 12 → age <= 12
 jvm src/commonMain/kotlin/Logic.kt:7:41 KILLED weight < 10 → weight <= 10
 jvm src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE temperature < 15 → temperature <= 15
+jvm src/commonMain/kotlin/Passenger.kt:11:43 KILLED passenger?.seat?.dropLast(1)?.toInt() ?: 0 → 0
+jvm src/commonMain/kotlin/Passenger.kt:13:48 NO_COVERAGE passenger?.name?.uppercase() → null
+jvm src/commonMain/kotlin/Passenger.kt:15:40 SURVIVED scanned as? Int → null
+jvm src/commonMain/kotlin/Passenger.kt:5:47 KILLED passenger.seat ?: "unassigned" → "unassigned"
+jvm src/commonMain/kotlin/Passenger.kt:7:41 NO_COVERAGE request ?: "standard" → "standard"
+jvm src/commonMain/kotlin/Passenger.kt:9:47 SURVIVED requested ?: 9 → 9
 jvm src/jvmMain/kotlin/CoatCheck.kt:4:11 NO_COVERAGE !needsCoat(15) → needsCoat(15)
 jvm src/jvmMain/kotlin/Connection.kt:3:54 KILLED latency < 100 → latency <= 100
 macosArm64 src/commonMain/kotlin/Conditions.kt:3:54 KILLED hasPriority → false
@@ -38,4 +44,10 @@ macosArm64 src/commonMain/kotlin/Logic.kt:43:58 KILLED name < other → name <= 
 macosArm64 src/commonMain/kotlin/Logic.kt:5:48 SURVIVED age < 12 → age <= 12
 macosArm64 src/commonMain/kotlin/Logic.kt:7:41 SURVIVED weight < 10 → weight <= 10
 macosArm64 src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE temperature < 15 → temperature <= 15
+macosArm64 src/commonMain/kotlin/Passenger.kt:11:43 KILLED passenger?.seat?.dropLast(1)?.toInt() ?: 0 → 0
+macosArm64 src/commonMain/kotlin/Passenger.kt:13:48 NO_COVERAGE passenger?.name?.uppercase() → null
+macosArm64 src/commonMain/kotlin/Passenger.kt:15:40 SURVIVED scanned as? Int → null
+macosArm64 src/commonMain/kotlin/Passenger.kt:5:47 KILLED passenger.seat ?: "unassigned" → "unassigned"
+macosArm64 src/commonMain/kotlin/Passenger.kt:7:41 NO_COVERAGE request ?: "standard" → "standard"
+macosArm64 src/commonMain/kotlin/Passenger.kt:9:47 SURVIVED requested ?: 9 → 9
 macosArm64 src/macosArm64Main/kotlin/Connection.kt:3:54 KILLED latency < 100 → latency <= 100
