@@ -17,7 +17,7 @@ import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
-internal val mutationOperators = listOf(boundaryOperator)
+internal val mutationOperators = listOf(boundaryOperator, conditionOperator, logicalOperandOperator, negationOperator)
 
 internal class MutationOperator(
     val id: String,
@@ -47,8 +47,7 @@ internal class MutationContext(
         if (element is IrTypeOperatorCall && element.operator.name.startsWith("IMPLICIT_")) return rangeOf(element.argument)
         val own = SourceRange(element.startOffset, element.endOffset)
         if (own.start < 0 || own.end !in own.start..source.length) return null
-        val receiver = element.operands().mapNotNull(::rangeOf).minByOrNull { it.start }
-        if (receiver == null || receiver.end > own.start) return own
+        val receiver = element.operands().mapNotNull(::rangeOf).filter { it.end <= own.start }.minByOrNull { it.start } ?: return own
 
         val closing = source.codeOffsets(SourceRange(receiver.end, own.start)).count { source[it] == ')' }
         val start = generateSequence(receiver.start) { source.lastIndexOf('(', it - 1) }.elementAt(closing)
@@ -59,9 +58,13 @@ internal class MutationContext(
 
     /** Returns the text of [range] after replacing the first [token] in [searched] that is not inside a comment. */
     fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
-        val start = source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) } ?: return null
+        val start = findToken(searched, token) ?: return null
         return textOf(range.copy(end = start)) + replacement + textOf(range.copy(start = start + token.length))
     }
+
+    /** Returns the offset of the first [token] in [searched] that is not inside a comment. */
+    fun findToken(searched: SourceRange, token: String): Int? =
+        source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) }
 }
 
 private fun IrElement.operands(): List<IrExpression> = when (this) {
