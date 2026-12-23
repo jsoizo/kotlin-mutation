@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.lexer.KotlinLexer
 
 internal val mutationOperators = listOf(boundaryOperator, rangeOperator, loopJumpOperator)
 
@@ -57,10 +58,21 @@ internal class MutationContext(
 
     fun textOf(range: SourceRange): String = source.substring(range.start, range.end)
 
-    /** Returns the text of [range] after replacing the first [token] in [searched] that is not inside a comment. */
     fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
-        val start = source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) } ?: return null
-        return textOf(range.copy(end = start)) + replacement + textOf(range.copy(start = start + token.length))
+        val start = maxOf(range.start, searched.start)
+        val end = minOf(range.end, searched.end)
+        if (start >= end) return null
+
+        val lexer = KotlinLexer().apply { start(source, start, end) }
+        val escapedToken = "`$token`"
+        while (lexer.tokenType != null) {
+            val text = lexer.tokenText
+            if (text == token || text == escapedToken) {
+                return textOf(range.copy(end = lexer.tokenStart)) + replacement + textOf(range.copy(start = lexer.tokenEnd))
+            }
+            lexer.advance()
+        }
+        return null
     }
 }
 

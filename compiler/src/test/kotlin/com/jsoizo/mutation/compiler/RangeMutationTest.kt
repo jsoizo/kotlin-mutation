@@ -73,6 +73,21 @@ class RangeMutationTest {
     }
 
     @Test
+    fun skipsUserDefinedUntilOnPrimitiveReceivers() {
+        val manifest = compile(
+            directory,
+            operators = listOf("range"),
+            jvm = """
+                infix fun Int.until(other: Int): IntRange = IntRange(other, this)
+                fun custom(start: Int, end: Int) = start until end
+                fun standard(a: UInt, b: UInt) = a until b
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(listOf("a until b" to "a .. b"), manifest.changes())
+    }
+
+    @Test
     fun skipsExplicitCalls() {
         val manifest = compile(
             directory,
@@ -85,6 +100,24 @@ class RangeMutationTest {
         ).manifest
 
         assertEquals(listOf("(a) until (b)" to "(a) .. (b)"), manifest.changes())
+    }
+
+    @Test
+    fun findsTheWholeUntilToken() {
+        val manifest = compile(
+            directory,
+            operators = listOf("range"),
+            jvm = """
+                import kotlin.ranges.until as untilEnd
+                import kotlin.ranges.until
+
+                fun shift(a: Int, b: Int) = a shl 1 until b
+                fun alias(a: Int, b: Int) = a untilEnd b
+                fun escaped(a: Int, b: Int) = a `until` b
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(listOf("a shl 1 until b" to "(a shl 1) .. b", "a `until` b" to "a .. b"), manifest.changes())
     }
 
     @Test
