@@ -156,6 +156,18 @@ class SmartCastTest {
     }
 
     @Test
+    fun flipsOnlyLiteralsThatASmartCastDoesNotDependOn() {
+        assertChanges(
+            "boolean-literal",
+            "fun f(x: String?) = if (x?.isNotEmpty() ?: false) x.length else 0" to emptyList(),
+            "fun f(x: String?) = if (x?.isNotEmpty() ?: false) 1 else 0" to listOf("false" to "true"),
+            "fun f(x: String?) = if (x.isNullOrEmpty() == false) x.length else 0" to emptyList(),
+            "fun f(x: String?) = if (x?.isEmpty() == true) x.length else 0" to listOf("true" to "false"),
+            "fun f(x: Any) = if (x is String == true) x.length else 0" to emptyList(),
+        )
+    }
+
+    @Test
     fun followsAValueOutOfALoopAndThroughAReassignment() {
         assertChanges(
             "condition",

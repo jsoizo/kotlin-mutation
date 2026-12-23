@@ -1,9 +1,6 @@
 package com.jsoizo.mutation.compiler
 
 import org.jetbrains.kotlin.ir.IrBuiltIns
-import org.jetbrains.kotlin.ir.builders.irCall
-import org.jetbrains.kotlin.ir.builders.irGet
-import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
@@ -46,13 +43,7 @@ private fun MutationContext.boundaryMutant(call: IrCall): Mutant? {
     val betweenOperands = SourceRange(left.endOffset, right.startOffset)
     val replacement = replaceToken(range, betweenOperands, original.token, changed.token) ?: return null
 
-    return Mutant("EqualityOperator", range, replacement) { current ->
-        val operands = moveArgumentsToTemporaries(call)
-        val changedCall = ir.irCall(changedFunction).apply {
-            operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
-        }
-        ir.irIfThenElse(ir.context.irBuiltIns.booleanType, select(), changedCall, current)
-    }
+    return Mutant("EqualityOperator", range, replacement) { current -> callInstead(call, changedFunction, current) }
 }
 
 /** `a < b` on a non-primitive type compiles to `less(a.compareTo(b), 0)`, where both calls have the origin of `<`. */

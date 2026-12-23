@@ -14,6 +14,11 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | `a ?: b` | Always use `b`; `a` is still evaluated |
 | `a?.b`, `a?.b()`, `a?.b = c` | Always return `null` without accessing `b`; `a` is still evaluated |
 | `a as? T` | Always return `null`; `a` is still evaluated |
+| Calls whose value is unused, such as `list.add(1)` or `require(x > 0)` | Skip the call and its arguments; the report shows `Unit` as the replacement |
+| `true`, `false` | Flip the literal |
+| `+`, `-`, `*`, `/`, `%`, unary `-` on numeric primitives | `+` ↔ `-`, `*` ↔ `/`, `%` → `*`, `-x` → `x` |
+| `++`, `--` on numeric primitives | `++` ↔ `--`, both prefix and postfix |
+| `+=`, `-=`, `*=`, `/=`, `%=` on numeric primitives | `+=` ↔ `-=`, `*=` ↔ `/=`, `%=` → `*=` |
 
 ## Try the sample
 
@@ -111,11 +116,15 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 ## Limitations
 
 - Supports only JVM and macOS Arm64 targets.
-- Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
+- Skips expressions in `const val` initializers, annotation arguments and their defaults, and default arguments of `expect` declarations.
 - Skips changes to a check that a smart cast depends on, because they would only cause a `NullPointerException` or `ClassCastException`. For example, `x != null && x.length > 0` is not reduced to `x.length > 0`.
 - Skips the branches of an exhaustive `when` without `else`, because no other branch could match.
 - Still evaluates a condition that is replaced with `true` or `false`, and the left operand when only the right operand of `&&` or `||` is kept, including their side effects.
 - Skips a `?.` or `as?` directly followed by `?:` or another `?.`, because the change to the later operator gives the same result: `a?.b ?: c` has one mutation, `c`.
+- Does not remove calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`. Assignments such as `list += x` and `map[k] = v` are not removed either.
+- Can remove a call that a smart cast depends on, such as `require(x != null)`. On Native, a later use of `x` can then crash the whole test process.
+- Does not flip `true` in `while (true)`, flip the branches of an exhaustive `when` without `else`, or remove the sign of a literal such as `-1`.
+- Does not mutate arithmetic on `Char`, unsigned integers, or classes with their own operators.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.

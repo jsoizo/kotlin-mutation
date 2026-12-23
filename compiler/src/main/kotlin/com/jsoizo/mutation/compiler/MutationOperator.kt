@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.IrBlockBuilder
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irGet
+import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irInt
 import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.declarations.IrVariable
@@ -28,6 +29,10 @@ internal val mutationOperators = listOf(
     elvisOperator,
     safeCallOperator,
     safeCastOperator,
+    callRemovalOperator,
+    booleanLiteralOperator,
+    arithmeticOperator,
+    incrementOperator,
 )
 
 internal class MutationOperator(
@@ -144,5 +149,14 @@ internal class MutationBuilder(
         // With the type of the argument, a null Integer from Java would fail only after the next argument is evaluated
         val type = call.symbol.owner.parameters[index].type
         ir.irTemporary(checkNotNull(argument), irType = type).also { call.arguments[index] = ir.irGet(it) }
+    }
+
+    /** Calls [changedFunction] with the arguments of [call] instead of evaluating [current] while the mutant is active. */
+    fun callInstead(call: IrCall, changedFunction: IrSimpleFunctionSymbol, current: IrExpression): IrExpression {
+        val operands = moveArgumentsToTemporaries(call)
+        val changedCall = ir.irCall(changedFunction).apply {
+            operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
+        }
+        return ir.irIfThenElse(call.type, select(), changedCall, current)
     }
 }
