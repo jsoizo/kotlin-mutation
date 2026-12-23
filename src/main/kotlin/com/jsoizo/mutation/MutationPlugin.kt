@@ -1,16 +1,11 @@
 package com.jsoizo.mutation
 
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
-import java.io.File
-import java.io.IOException
-import java.nio.file.Files
 
 internal fun compilerResource(version: String): String {
     val line = version.substringBeforeLast('.')
@@ -24,8 +19,6 @@ internal fun compilerResource(version: String): String {
 }
 
 internal const val BUILD_TASK = "buildMutationTests"
-
-internal fun externalSourcesFile(work: File, target: String) = work.resolve("mutation/$target-external-sources.json")
 
 internal abstract class MutationRunSlot : BuildService<BuildServiceParameters.None>
 
@@ -76,28 +69,17 @@ class MutationPlugin : Plugin<Project> {
         var failed = false
         val reportTargets = targets.associate { mutationTarget ->
             val target = mutationTarget.name
-            val externalSources = externalSourcesFile(work, target)
-            Files.deleteIfExists(externalSources.toPath())
             val result = MutationRunner(
                 target, work, output, invocation.commandFor(target),
                 project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout,
             ).run()
-            if (externalSources.isFile) {
-                val paths = try {
-                    Json.decodeFromString<List<String>>(externalSources.readText())
-                } catch (error: Exception) {
-                    if (error !is IOException && error !is SerializationException) throw error
-                    project.logger.warn("Could not read skipped $target sources from $externalSources. ${error.message}")
-                    emptyList()
-                }
-                paths.forEach { path ->
-                    project.logger.warn(
-                        "Mutation testing skipped $target source $path because it resolves outside the module directory.",
-                    )
-                }
-            }
             val report = result.toReport()
-            project.logger.lifecycle("$target baseline: ${report.baseline.status}")
+            report.skippedSources.forEach { path ->
+                project.logger.warn(
+                    "Mutation testing skipped $target source $path because it resolves outside the module directory.",
+                )
+            }
+            project.logger.lifecycle(report.headline(target))
             report.mutants.forEach {
                 project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
             }
