@@ -97,7 +97,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ## Limitations
 
-- Supports only the `jvm` and `macosArm64` targets.
+- Supports only JVM and macOS Arm64 targets.
 - Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
 - Skips comparisons in default arguments of `expect` declarations.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.

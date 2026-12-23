@@ -11,8 +11,8 @@ import java.io.File
 
 internal fun configureWorker(project: Project) {
     val compilerJar = compilerResource(project.getKotlinPluginVersion())
-    val target = project.property(TARGET_PROPERTY) as String
-    require(target in supportedTargets) { "Unsupported target: $target" }
+    val mutationTarget = mutationTargets(project).single { it.name == project.property(TARGET_PROPERTY) }
+    val target = mutationTarget.name
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
     project.layout.buildDirectory.set(work)
     val tools = work.resolve("tools/$target")
@@ -23,7 +23,7 @@ internal fun configureWorker(project: Project) {
         task.doLast {
             extract(compilerJar, tools.resolve("compiler.jar"))
             extract("common.kt", tools.resolve("shared/Select.kt"))
-            extract("$target.kt", tools.resolve("platform/Env.kt"))
+            extract(mutationTarget.runtimeSource, tools.resolve("platform/Env.kt"))
         }
     }
     val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
@@ -42,7 +42,7 @@ internal fun configureWorker(project: Project) {
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
         )
     }
-    project.tasks.named("${target}Test", AbstractTestTask::class.java).configure { task ->
+    project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java).configure { task ->
         task.reports.junitXml.required.set(true)
         task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
         task.ignoreFailures = false
@@ -59,7 +59,7 @@ internal fun configureWorker(project: Project) {
     }
     project.tasks.register(BUILD_TASK) { task ->
         // Mapping the provider instead would also depend on the test task itself
-        task.dependsOn(project.tasks.named("${target}Test").get().taskDependencies)
+        task.dependsOn(project.tasks.named(mutationTarget.testTask).get().taskDependencies)
     }
 }
 

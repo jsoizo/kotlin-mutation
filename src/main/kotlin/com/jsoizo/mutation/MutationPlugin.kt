@@ -5,7 +5,8 @@ import kotlinx.serialization.json.Json
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import java.io.File
 import java.io.IOException
@@ -24,21 +25,27 @@ internal fun compilerResource(version: String): String {
 
 internal const val BUILD_TASK = "buildMutationTests"
 
-internal val supportedTargets = listOf("jvm", "macosArm64")
-
 internal fun externalSourcesFile(work: File, target: String) = work.resolve("mutation/$target-external-sources.json")
+
+internal abstract class MutationRunSlot : BuildService<BuildServiceParameters.None>
 
 class MutationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
-            when (project.findProperty(WORKER_PROPERTY)) {
-                project.path -> project.afterEvaluate { configureWorker(project) }
-                null -> project.tasks.register("testMutant") { task ->
-                    task.group = "verification"
-                    task.description = "Run boundary mutation tests on supported KMP targets."
-                    task.notCompatibleWithConfigurationCache("Starts separate Gradle test builds")
-                    task.doLast { runMutations(project) }
-                }
+            val worker = project.findProperty(WORKER_PROPERTY)
+            if (worker == project.path) project.afterEvaluate { configureWorker(project) }
+            // Runs of different modules build shared dependencies in the same directories
+            val slot = project.gradle.sharedServices.registerIfAbsent("kotlinMutationRun", MutationRunSlot::class.java) {
+                it.maxParallelUsages.set(1)
+            }
+            project.tasks.register("testMutant") { task ->
+                task.group = "verification"
+                task.description = "Run boundary mutation tests on supported KMP targets."
+                task.notCompatibleWithConfigurationCache("Starts separate Gradle test builds")
+                task.usesService(slot)
+                // Build scripts can refer to this task, so worker builds need it too
+                task.enabled = worker == null
+                task.doLast { runMutations(project) }
             }
         }
     }
@@ -46,14 +53,15 @@ class MutationPlugin : Plugin<Project> {
     private fun runMutations(project: Project) {
         val version = project.getKotlinPluginVersion()
         project.logger.lifecycle("Kotlin $version: using ${compilerResource(version)}")
-        val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
-        val macArm = System.getProperty("os.name") == "Mac OS X" && System.getProperty("os.arch") == "aarch64"
-        val available = supportedTargets.filter { it in kotlin.targets.names && (it == "jvm" || macArm) }
+        val available = mutationTargets(project)
         val selection = project.providers.gradleProperty("mutation.targets").orNull
-        val targets = selection?.split(',')?.map(String::trim)?.distinct() ?: available
-        require(targets.isNotEmpty() && available.containsAll(targets)) {
-            "Invalid -Pmutation.targets value. Available targets: $available"
+            ?.split(',')?.map(String::trim)?.distinct()
+        val names = available.map { it.name }
+        require(available.isNotEmpty()) { "No jvm or macosArm64 target can be tested on this host." }
+        require(selection == null || names.containsAll(selection)) {
+            "Invalid -Pmutation.targets value. Available targets: $names"
         }
+        val targets = available.filter { selection == null || it.name in selection }
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
         require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
@@ -66,12 +74,13 @@ class MutationPlugin : Plugin<Project> {
         )
         val work = output.resolve("work")
         var failed = false
-        val reportTargets = targets.associateWith { target ->
+        val reportTargets = targets.associate { mutationTarget ->
+            val target = mutationTarget.name
             val externalSources = externalSourcesFile(work, target)
             Files.deleteIfExists(externalSources.toPath())
             val result = MutationRunner(
                 target, work, output, invocation.commandFor(target),
-                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath("${target}Test"), timeout,
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout,
             ).run()
             if (externalSources.isFile) {
                 val paths = try {
@@ -93,7 +102,7 @@ class MutationPlugin : Plugin<Project> {
                 project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
             }
             failed = failed || result.failed
-            report
+            target to report
         }
         MutationReport.write(output, project.projectDir, reportTargets)
         project.logger.lifecycle("Mutation report: ${output.resolve("report.html").toURI()}")
