@@ -7,6 +7,10 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | Code | Mutations |
 | --- | --- |
 | `<`, `<=`, `>`, `>=` | Switch whether the comparison includes its boundary (`<` ↔ `<=`, `>` ↔ `>=`) |
+| `if (c)` | Replace the condition with `false`, and also with `true` if an `else` or `else if` follows |
+| Branch of a `when` | Replace the branch condition with `false`. `1, 2 ->` counts as one condition |
+| `a && b`, `a \|\| b` | Keep only `a`, and keep only `b` |
+| `==`, `!=`, `===`, `!==`, `is`, `!is`, `in`, `!in`, `!x` | Negate, unless the expression is the condition of an `if` or `when`, or an operand of `&&` or `\|\|` |
 | `a ?: b` | Always use `b`; `a` is still evaluated |
 | `a?.b`, `a?.b()`, `a?.b = c` | Always return `null` without accessing `b`; `a` is still evaluated |
 | `a as? T` | Always return `null`; `a` is still evaluated |
@@ -70,7 +74,7 @@ Each row in `report.html` represents one mutation, showing its location, source 
 | --- | --- |
 | `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. |
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
-| `NO_COVERAGE` | The baseline run never reached the mutation, or never in a state where it could change the result. For example, `a ?: b` and `a?.b` count as reached only when `a` is not `null`. |
+| `NO_COVERAGE` | The baseline run never reached a state where the mutation could change the result. For example, replacing a condition with `false` has no coverage if the condition was never true, and `a ?: b` and `a?.b` have none if `a` was always `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
 | `ERROR` | The baseline did not pass, Gradle failed (for example, in a `doLast` action after the tests passed), the mutation sites changed during the run, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
 | `TIMEOUT` | The run reached the mutation and exceeded the time limit (for example, an infinite loop). Counts as detected. If the baseline exceeds its time limit, its status is `TIMEOUT` and the task fails. |
@@ -99,7 +103,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 | `file` | Source file path, relative to the module directory. |
 | `line`, `column` | 1-based start position of the mutated expression. |
 | `endLine`, `endColumn` | 1-based end position of the mutated expression (`endColumn` is exclusive). |
-| `mutatorName` | Operator category (such as `EqualityOperator`), following [Stryker mutator names](https://stryker-mutator.io/docs/mutation-testing-elements/supported-mutators/) where applicable. |
+| `mutatorName` | Operator category (such as `EqualityOperator`), following [Stryker mutator names](https://stryker-mutator.io/docs/mutation-testing-elements/supported-mutators/) where applicable. Unlike in Stryker, `LogicalOperator` keeps one operand instead of swapping `&&` and `\|\|`. |
 | `original`, `replacement` | Source text of the expression before and after mutation (for example, `a < b` and `a <= b`). |
 | `status` | One of `KILLED`, `SURVIVED`, `NO_COVERAGE`, `ERROR`, or `TIMEOUT`. (`ABSENT` appears only in `report.html`.) |
 | `reason`, `log`, `failedTests` | Optional run details. Each field is omitted when not applicable. `log` is relative to `report.json`. |
@@ -108,6 +112,9 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 - Supports only JVM and macOS Arm64 targets.
 - Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
+- Skips changes to a check that a smart cast depends on, because they would only cause a `NullPointerException` or `ClassCastException`. For example, `x != null && x.length > 0` is not reduced to `x.length > 0`.
+- Skips the branches of an exhaustive `when` without `else`, because no other branch could match.
+- Still evaluates a condition that is replaced with `true` or `false`, and the left operand when only the right operand of `&&` or `||` is kept, including their side effects.
 - Skips a `?.` or `as?` directly followed by `?:` or another `?.`, because the change to the later operator gives the same result: `a?.b ?: c` has one mutation, `c`.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
