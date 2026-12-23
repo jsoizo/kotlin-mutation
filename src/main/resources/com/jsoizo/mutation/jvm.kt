@@ -3,7 +3,7 @@ package com.jsoizo.mutation.runtime
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-internal actual fun environment(name: String): String? = System.getenv(name)
+internal actual fun environment(name: String): String? = System.getProperty(name) ?: System.getenv(name)
 
 private val recorded = ConcurrentHashMap.newKeySet<Int>()
 

@@ -4,6 +4,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
+import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
@@ -52,8 +53,24 @@ internal fun configureWorker(project: Project) {
         )
         task.inputs.properties(environment)
         when (task) {
-            is Test -> task.environment(environment)
-            is KotlinNativeTest -> environment.forEach { (key, value) -> task.environment(key, value) }
+            is Test -> {
+                task.environment(environment)
+                // Unlike the environment, these survive a doFirst action that calls setEnvironment
+                task.jvmArgumentProviders.add(
+                    CommandLineArgumentProvider { environment.map { (key, value) -> "-D$key=$value" } },
+                )
+            }
+            is KotlinNativeTest -> {
+                environment.forEach { (key, value) -> task.environment(key, value) }
+                task.doLast {
+                    if (environment.any { (key, value) -> task.environment[key] != value }) {
+                        throw GradleException(
+                            "The environment of ${task.path} was replaced, so the tests ran without the mutation settings. " +
+                                "Add variables with environment(name, value) instead of replacing the whole environment.",
+                        )
+                    }
+                }
+            }
             else -> throw GradleException("Unsupported test task: ${task.path}")
         }
     }
