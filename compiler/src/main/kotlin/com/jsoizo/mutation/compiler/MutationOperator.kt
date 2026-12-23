@@ -17,7 +17,7 @@ import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
-internal val mutationOperators = listOf(boundaryOperator)
+internal val mutationOperators = listOf(boundaryOperator, conditionOperator, logicalOperandOperator, negationOperator)
 
 internal class MutationOperator(
     val id: String,
@@ -59,9 +59,13 @@ internal class MutationContext(
 
     /** Returns the text of [range] after replacing the first [token] in [searched] that is not inside a comment. */
     fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
-        val start = source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) } ?: return null
+        val start = findToken(searched, token) ?: return null
         return textOf(range.copy(end = start)) + replacement + textOf(range.copy(start = start + token.length))
     }
+
+    /** Returns the offset of the first [token] in [searched] that is not inside a comment. */
+    fun findToken(searched: SourceRange, token: String): Int? =
+        source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) }
 }
 
 private fun IrElement.operands(): List<IrExpression> = when (this) {

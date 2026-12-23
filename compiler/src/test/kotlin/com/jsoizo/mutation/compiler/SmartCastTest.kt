@@ -1,0 +1,147 @@
+package com.jsoizo.mutation.compiler
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import org.junit.jupiter.api.io.TempDir
+
+class SmartCastTest {
+    @TempDir
+    lateinit var directory: File
+
+    @Test
+    fun keepsTheSideOfAnIfThatDoesNotNeedTheCheck() {
+        assertChanges(
+            "condition",
+            "fun f(x: String?) = if (x == null) 0 else x.length" to listOf("x == null" to "true"),
+            "fun f(x: String?) = if (x != null) x.length else 0" to listOf("x != null" to "false"),
+            "fun f(x: String?) = if (x == null) 0 else x.hashCode()" to listOf("x == null" to "true"),
+            "fun f(x: String?) = if (x == null) 0 else 1" to listOf("x == null" to "false", "x == null" to "true"),
+            "fun f(x: Any) = if (x is String) x.length else 0" to listOf("x is String" to "false"),
+            "fun f(x: Any) = if (x !is String) 0 else x.length" to listOf("x !is String" to "true"),
+            "fun f(x: Int?) = if (x == null) false else x > 1" to listOf("x == null" to "true"),
+            "fun f(x: String?) = if (x.isNullOrEmpty()) 0 else x.length" to listOf("x.isNullOrEmpty()" to "true"),
+            "fun f(x: String?) = if (x?.length == 3) x.length else 0" to listOf("x?.length == 3" to "false"),
+            "fun f(x: Any) = if ((x as? String) != null) x.length else 0" to listOf("(x as? String) != null" to "false"),
+            "fun f(x: String?): Int { val ok = x != null; return if (ok) x.length else 0 }" to listOf("ok" to "false"),
+            "fun f(x: String?, y: String?) = if (x == null) y == null else x == y" to
+                listOf("x == null" to "false", "x == null" to "true"),
+            "class Q(val v: String?); fun f(q: Q) = if (q.v != null) q.v.length else 0" to listOf("q.v != null" to "false"),
+            "class Q(val v: String?); fun f(q: Q, r: Q) = if (q.v != null) r.v?.length else 0" to
+                listOf("q.v != null" to "false", "q.v != null" to "true"),
+        )
+    }
+
+    @Test
+    fun includesTheCodeAfterABranchThatLeavesOrAssigns() {
+        assertChanges(
+            "condition",
+            "fun f(x: String?): Int { if (x == null) return 0; return x.length }" to emptyList(),
+            "fun f(x: String?): Int { if (x == null) { println(); return 0 }; return 1 }" to listOf("x == null" to "false"),
+            "fun f(x: String?, y: Int): Int { if (y == 1) return 0; return x!!.length }" to listOf("y == 1" to "false"),
+            "fun f(l: List<String?>) { for (s in l) { if (s == null) continue; println(s.length) } }" to emptyList(),
+            "fun f(x: String?): Int { if (x != null) println() else error(\"\"); return x.length }" to listOf("x != null" to "false"),
+            "fun f(x: String?): Int { var y = x; if (y == null) y = \"a\"; return y.length }" to emptyList(),
+            "fun f(x: String?): Int { if (x == null) println(); return x!!.length }" to listOf("x == null" to "false"),
+            "fun f(l: List<String?>) = l.map { if (it == null) return@map 0; it.length }" to emptyList(),
+            "fun f(x: String?, a: Boolean): Int { if (a) { if (x == null) return 0 } else return 1; return x.length }" to
+                listOf("a" to "false", "a" to "true"),
+            "fun f(x: Any?): Int { if (x == null) return 0; if (x is String) return x.length; return 1 }" to
+                listOf("x == null" to "false", "x is String" to "false"),
+        )
+    }
+
+    @Test
+    fun includesTheLaterBranchesOfAWhen() {
+        assertChanges(
+            "condition",
+            "fun f(x: String?) = when (x) { null -> 0; \"a\" -> 1; else -> x.length }" to listOf("\"a\"" to "false"),
+            "fun f(x: Any?) = when (x) { null -> 0; is String -> x.length; is Int -> x + 1; else -> 1 }" to
+                listOf("null" to "false", "is String" to "false", "is Int" to "false"),
+            "fun f(x: Any) = when (x) { !is String -> 0; else -> x.length }" to emptyList(),
+            "fun f(x: Any) = when (x) { is String if x.length > 1 -> x.length; else -> 0 }" to
+                listOf("is String if x.length > 1" to "false"),
+            "fun f(x: String?) = when (val y = x) { null -> 0; else -> y.length }" to emptyList(),
+            "fun f(x: String?) = when { x == null -> 0; x.length > 1 -> 1; else -> 2 }" to listOf("x.length > 1" to "false"),
+        )
+    }
+
+    @Test
+    fun keepsOnlyOperandsThatTheRestDoesNotNeed() {
+        assertChanges(
+            "logical-operand",
+            "fun f(x: String?) = x != null && x.length > 0" to listOf("x != null && x.length > 0" to "x != null"),
+            "fun f(x: String?) = x == null || x.length > 0" to listOf("x == null || x.length > 0" to "x == null"),
+            "fun f(x: Int?) = x != null && x > 0" to listOf("x != null && x > 0" to "x != null"),
+            "fun f(x: String?) = x != null && x == \"k\"" to
+                listOf("x != null && x == \"k\"" to "x != null", "x != null && x == \"k\"" to "x == \"k\""),
+            "fun f(x: String?, a: Boolean) = if (a && x != null) x.length else 0" to listOf("a && x != null" to "x != null"),
+            "fun f(x: String?, a: Boolean): Int { if (x == null || a) return 0; return x.length }" to
+                listOf("x == null || a" to "x == null"),
+            "fun f(x: Any?) = x != null && x is String && x.length > 0" to listOf(
+                "x != null && x is String" to "x is String",
+                "x != null && x is String && x.length > 0" to "x != null && x is String",
+            ),
+            "fun f(x: String?, a: Boolean) = !(x == null || a) && x.length > 0" to listOf(
+                "!(x == null || a) && x.length > 0" to "!(x == null || a)", "x == null || a" to "x == null",
+            ),
+        )
+    }
+
+    @Test
+    fun negatesOnlyChecksThatTheRestDoesNotNeed() {
+        assertChanges(
+            "negation",
+            "fun f(x: String?): Int { require(x != null); return x.length }" to emptyList(),
+            "fun f(x: String?): Int { require(x != null); return 1 }" to listOf("x != null" to "x == null"),
+            "fun f(x: String?): Int { val ok = x != null; return if (ok) x.length else 0 }" to emptyList(),
+            "fun f(x: String?): Int { println(x != null); return if (x != null) x.length else 0 }" to
+                listOf("x != null" to "x == null"),
+            "fun f(x: String?) { while (x != null) println(x.length) }" to emptyList(),
+            "fun f(x: String?) { while (x != null) println() }" to listOf("x != null" to "x == null"),
+            "fun f(x: Any) = x is String" to listOf("x is String" to "x !is String"),
+        )
+    }
+
+    @Test
+    fun recognizesNullableValuesReadWithoutAnImplicitCast() {
+        assertChanges(
+            "condition",
+            "fun f(n: Int?): Boolean { if (n == null) return false; return n < 3 }" to emptyList(),
+            "fun f(n: Int?): Boolean { if (n == null) return false; return n == 3 }" to listOf("n == null" to "false"),
+            "fun f(n: Any): Boolean { if (n !is Int) return false; return n < 3 }" to emptyList(),
+            "fun f(n: UInt?): Boolean { if (n == null) return false; return n < 3u }" to emptyList(),
+            "fun f(n: Double?): Boolean { if (n == null) return false; return 3.0 >= n }" to emptyList(),
+            "class Q(val n: Int?); class P(val q: Q); fun f(p: P) = if (p.q.n == null) false else p.q.n < 3" to
+                listOf("p.q.n == null" to "true"),
+            "class Q(val n: Int?); class P(val q: Q); fun f(p: P) = if (p.q.n == null) false else p.q.n == 3" to
+                listOf("p.q.n == null" to "false", "p.q.n == null" to "true"),
+            "fun f(n: Int?) = when (n) { null -> false; else -> n < 3 }" to emptyList(),
+            "fun f(n: Int?) = when (n) { null -> false; else -> n == 3 }" to listOf("null" to "false"),
+            "class Q(val n: Int?); fun f(q: Q) = when (val n = q.n) { null -> false; else -> n < 3 }" to emptyList(),
+        )
+        assertChanges(
+            "logical-operand",
+            "class Q(val n: Int?); fun f(q: Q) = q.n != null && q.n < 3" to listOf("q.n != null && q.n < 3" to "q.n != null"),
+            "class Q(val n: Int?); fun f(q: Q) = q.n != null && q.n == 3" to
+                listOf("q.n != null && q.n == 3" to "q.n != null", "q.n != null && q.n == 3" to "q.n == 3"),
+        )
+        assertChanges(
+            "negation",
+            "fun f(n: Int?): Boolean { require(n != null); return n < 3 }" to emptyList(),
+            "fun f(n: Int?): Boolean { require(n != null); return n == 3 }" to
+                listOf("n != null" to "n == null", "n == 3" to "n != 3"),
+        )
+    }
+
+    private fun assertChanges(operator: String, vararg cases: Pair<String, List<Pair<String, String>>>) {
+        val source = cases.withIndex().joinToString("\n") { (index, case) -> "object Case$index { ${case.first} }" }
+        val changesByLine = compile(directory, operators = listOf(operator), jvm = source).manifest
+            .groupBy({ it.text("line").toInt() }, { it.text("original") to it.text("replacement") })
+
+        assertEquals(
+            cases.joinToString("\n") { (code, changes) -> "$code: $changes" },
+            cases.withIndex().joinToString("\n") { (index, case) -> "${case.first}: ${changesByLine[index + 1].orEmpty()}" },
+        )
+    }
+}
