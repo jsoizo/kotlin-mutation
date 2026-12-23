@@ -1,7 +1,6 @@
 package com.jsoizo.mutation
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 
 internal enum class ReportStatus {
     PASSED, KILLED, SURVIVED, NO_COVERAGE, ERROR, TIMEOUT
@@ -12,10 +11,14 @@ internal data class Report(val schemaVersion: Int, val targets: Map<String, Repo
 
 @Serializable
 internal data class ReportTarget(
-    val baseline: ReportOutcome,
+    val baseline: ReportOutcome? = null,
     val mutants: List<ReportMutant>,
-    @Transient val manifestError: String? = null,
+    val manifestError: ReportManifestError? = null,
+    val skippedSources: List<String> = emptyList(),
 )
+
+@Serializable
+internal data class ReportManifestError(val summary: String, val cause: String, val log: String)
 
 @Serializable
 internal data class ReportOutcome(
@@ -42,18 +45,25 @@ internal data class ReportMutant(
     val failedTests: List<String>? = null,
 )
 
-internal fun TargetResult.toReport(): ReportTarget = ReportTarget(
-    baseline.toReport(),
-    mutants.map { (site, verdict) ->
-        val outcome = verdict.toReport()
-        ReportMutant(
-            site.id, site.file, site.line, site.column, site.endLine, site.endColumn,
-            site.mutatorName, site.original, site.replacement, outcome.status, outcome.reason, outcome.log,
-            outcome.failedTests,
-        )
-    },
-    manifestError,
-)
+internal fun TargetResult.toReport(): ReportTarget = when (this) {
+    is TargetResult.ManifestUnavailable ->
+        ReportTarget(mutants = emptyList(), manifestError = ReportManifestError(summary, cause, log))
+    is TargetResult.ManifestLoaded -> ReportTarget(
+        baseline.toReport(),
+        mutants.map { (site, verdict) ->
+            val outcome = verdict.toReport()
+            ReportMutant(
+                site.id, site.file, site.line, site.column, site.endLine, site.endColumn,
+                site.mutatorName, site.original, site.replacement, outcome.status, outcome.reason, outcome.log,
+                outcome.failedTests,
+            )
+        },
+        skippedSources = skippedSources,
+    )
+}
+
+internal fun ReportTarget.headline(name: String): String =
+    manifestError?.let { "$name: ${it.summary} ${it.cause}" } ?: "$name baseline: ${baseline?.status}"
 
 private fun BaselineResult.toReport(): ReportOutcome = when (this) {
     is BaselineResult.Passed -> ReportOutcome(ReportStatus.PASSED, log = log)

@@ -21,17 +21,13 @@ internal fun evaluateCompletedTestRun(
     }
 }
 
-internal fun evaluateBaseline(run: TestExecution, manifestIds: Result<Set<Int>>): BaselineResult = when (run) {
-    is TestExecution.Passed -> manifestIds.fold(
-        onSuccess = { ids ->
-            if (ids.containsAll(run.hits)) {
-                BaselineResult.Passed(run.log, run.tests, run.hits)
-            } else {
-                BaselineResult.Error("baseline recorded hit IDs absent from manifest", run.log)
-            }
-        },
-        onFailure = { error -> BaselineResult.Error("invalid manifest: ${error.reportMessage()}", run.log) },
-    )
+internal fun evaluateBaseline(run: TestExecution, manifestIds: Set<Int>, sitesUnchanged: Boolean): BaselineResult = when (run) {
+    is TestExecution.Passed -> when {
+        !sitesUnchanged -> BaselineResult.Error("mutation sites changed during the baseline", run.log)
+        !manifestIds.containsAll(run.hits) ->
+            BaselineResult.Error("baseline recorded hit IDs absent from manifest", run.log)
+        else -> BaselineResult.Passed(run.log, run.tests, run.hits)
+    }
     is TestExecution.Failed -> BaselineResult.Error(
         testTaskFailureReason(run.cause) ?: "baseline tests failed",
         run.log,

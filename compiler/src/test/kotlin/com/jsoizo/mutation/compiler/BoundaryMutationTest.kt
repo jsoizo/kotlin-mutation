@@ -4,6 +4,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
@@ -119,8 +121,8 @@ class BoundaryMutationTest {
         )
 
         assertEquals(listOf(record(1, 1, 29, 1, 34, "a < b", "a <= b")), manifest)
-        val skipped = directory.resolve("manifest-external-sources.json").readText()
-        assertEquals(listOf(direct.canonicalPath, linked.canonicalPath), Json.decodeFromString<List<String>>(skipped))
+        val skipped = manifestContent().getValue("skippedSources").jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("../module-shared/Direct.kt", "../module-shared/Linked.kt"), skipped)
     }
 
     private fun record(
@@ -167,6 +169,8 @@ class BoundaryMutationTest {
             *sources.map { (_, file) -> file.path }.toTypedArray(),
         )
         assertEquals(ExitCode.OK, exitCode, log.toString())
-        return Json.parseToJsonElement(manifest.readText()).jsonArray
+        return manifestContent().getValue("mutations").jsonArray
     }
+
+    private fun manifestContent() = Json.parseToJsonElement(directory.resolve("manifest.json").readText()).jsonObject
 }
