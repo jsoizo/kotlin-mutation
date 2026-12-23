@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 
 internal val booleanLiteralOperator = MutationOperator(
     id = "boolean-literal",
@@ -33,9 +34,19 @@ private fun MutationContext.booleanLiteralMutant(literal: IrConst): Mutant? {
 private fun MutationContext.isWrittenOperand(literal: IrConst): Boolean = when (val parent = parentOf(literal)) {
     // A function can end with `while (true)` without a return, so leaving the loop is undefined behavior on Native
     is IrLoop -> parent.condition !== literal || literal.value == false
-    is IrBranch -> parent.result === literal && !isShortCircuitResult(parent)
+    is IrBranch -> when {
+        parent.result === literal -> !isShortCircuitResult(parent)
+        parent.condition === literal -> isLeftShortCircuitOperand(parent) && !isConditionOfExhaustiveWhen(literal)
+        else -> false
+    }
     is IrCall -> !isConditionOfExhaustiveWhen(parent)
     else -> true
+}
+
+private fun MutationContext.isLeftShortCircuitOperand(branch: IrBranch): Boolean {
+    val operation = parentOf(branch) as? IrWhen ?: return false
+    return operation.origin in setOf(IrStatementOrigin.ANDAND, IrStatementOrigin.OROR) &&
+        branch === operation.branches.first()
 }
 
 /** `a && b` compiles to `if (a) b else false`, and `a || b` to `if (a) true else b`, with the constant at the range of an operand. */
@@ -55,15 +66,15 @@ private fun MutationContext.isConditionOfExhaustiveWhen(element: IrElement): Boo
     return when (conditional.origin) {
         // `true, null -> 1`
         IrStatementOrigin.OROR -> isConditionOfExhaustiveWhen(conditional)
-        IrStatementOrigin.WHEN -> branch.condition === element && conditional.throwsWithoutMatch()
+        IrStatementOrigin.WHEN -> branch.condition === element && throwsWithoutMatch(conditional)
         else -> false
     }
 }
 
 /** An exhaustive `when` without `else` ends in a generated call that throws. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrWhen.throwsWithoutMatch(): Boolean {
-    val lastCall = branches.last().result as? IrCall ?: return false
-    return lastCall.symbol.owner.name.asString() in
-        setOf("noWhenBranchMatchedException", "throwNoWhenBranchMatchedException")
+private fun MutationContext.throwsWithoutMatch(conditional: IrWhen): Boolean {
+    val lastCall = conditional.branches.last().result as? IrCall ?: return false
+    return lastCall.symbol == builtIns.noWhenBranchMatchedExceptionSymbol ||
+        lastCall.symbol.owner.fqNameWhenAvailable?.asString() == "kotlin.internal.throwNoWhenBranchMatchedException"
 }

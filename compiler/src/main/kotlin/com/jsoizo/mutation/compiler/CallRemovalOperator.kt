@@ -4,15 +4,19 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.IrBuilder
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irUnit
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrBranch
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrCatch
+import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrLoop
+import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrTry
@@ -20,6 +24,7 @@ import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.expressions.impl.IrConstImpl
+import org.jetbrains.kotlin.ir.symbols.IrFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classOrNull
@@ -40,7 +45,7 @@ private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant?
     val call = (expression.coercedToUnit() ?: expression) as? IrCall ?: return null
     if (call.origin != null && call.origin != IrStatementOrigin.INVOKE) return null
     if (call.type.isNothing() || !isValueUnused(expression) || call.initializesOuterVariable()) return null
-    if (expression.type.isValueClass() || isEndOfFunctionWithResult(expression)) return null
+    if (expression.type.isValueClass() || canLeaveFunctionWithoutResult(call)) return null
     val range = rangeOf(call) ?: return null
 
     return Mutant("CallRemoval", range, "Unit") { current ->
@@ -64,14 +69,54 @@ private fun MutationContext.isValueUnused(element: IrElement): Boolean = when (v
     else -> false
 }
 
-/** Without `run { while (true) { … } }` at its end, a function would return no value, which is undefined behavior on Native. */
-private fun MutationContext.isEndOfFunctionWithResult(element: IrElement): Boolean = when (val parent = parentOf(element)) {
-    is IrBlockBody ->
-        parent.statements.last() === element && (parentOf(parent) as? IrSimpleFunction)?.returnType?.isUnit() == false
-    is IrContainerExpression -> parent.statements.last() === element && isEndOfFunctionWithResult(parent)
-    is IrTry -> parent.finallyExpression !== element && isEndOfFunctionWithResult(parent)
-    is IrTypeOperatorCall, is IrCatch, is IrBranch, is IrWhen -> isEndOfFunctionWithResult(parent)
-    else -> false
+/** Removing an exit inside a call can let a non-Unit function fall through without a value on Native. */
+private fun MutationContext.canLeaveFunctionWithoutResult(call: IrCall): Boolean {
+    if (!call.containsExit()) return false
+
+    var child: IrElement = call
+    for (parent in generateSequence(parentOf(call), ::parentOf)) {
+        if (parent is IrReturn || (parent is IrFunction && parentOf(parent) !is IrFunctionExpression)) return false
+        if (parent is IrBlockBody) {
+            val function = parentOf(parent) as? IrSimpleFunction
+            if (function != null && !function.returnType.isUnit()) {
+                return parent.statements.asSequence()
+                    .dropWhile { it !== child }
+                    .drop(1)
+                    .none { it is IrReturn && it.returnTargetSymbol == function.symbol }
+            }
+        }
+        child = parent
+    }
+    return false
+}
+
+private fun IrCall.containsExit(): Boolean {
+    var found = false
+    val localFunctions = mutableSetOf<IrFunctionSymbol>()
+    acceptChildrenVoid(object : IrVisitorVoid() {
+        override fun visitElement(element: IrElement) {
+            if (!found) element.acceptChildrenVoid(this)
+        }
+
+        override fun visitFunction(declaration: IrFunction) {
+            localFunctions += declaration.symbol
+            super.visitFunction(declaration)
+            localFunctions -= declaration.symbol
+        }
+
+        override fun visitReturn(expression: IrReturn) {
+            if (expression.returnTargetSymbol !in localFunctions) found = true
+            visitElement(expression)
+        }
+
+        override fun visitExpression(expression: IrExpression) {
+            if (expression.type.isNothing() || expression is IrLoop && (expression.condition as? IrConst)?.value == true) {
+                found = true
+            }
+            super.visitExpression(expression)
+        }
+    })
+    return found
 }
 
 /** Without `run { y = 1 }`, a later read of `val y: Int` would read a variable that has no value. */

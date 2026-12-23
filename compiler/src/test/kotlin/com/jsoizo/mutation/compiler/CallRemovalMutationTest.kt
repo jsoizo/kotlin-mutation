@@ -131,6 +131,35 @@ class CallRemovalMutationTest {
     }
 
     @Test
+    fun keepsCallsThatPreventNonUnitFunctionsFromFallingThrough() {
+        val manifest = compile(
+            directory,
+            operators = listOf("call-removal"),
+            jvm = """
+                fun cleanup(c: Boolean, log: MutableList<Int>): Int {
+                    try { log.clear() } finally { run { while (true) { if (c) return 1 } } }
+                }
+                fun cleanupEvenWithUnreachableCode(c: Boolean, log: MutableList<Int>): Int {
+                    run { while (true) { if (c) return 1 } }
+                    log.clear()
+                }
+                fun nestedCleanup(c: Boolean): Int {
+                    run { run { while (true) { if (c) return 1 } } }
+                }
+                fun localReturn(c: Boolean): Int {
+                    run local@ { return@local }
+                    while (true) { if (c) return 1 }
+                }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(
+            listOf("log.clear()", "log.clear()", "run local@ { return@local }"),
+            manifest.map { it.text("original") },
+        )
+    }
+
+    @Test
     fun keepsTheLastCallOfAFunctionThatNeedsAResult() {
         val manifest = compile(
             directory,

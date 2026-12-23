@@ -43,6 +43,43 @@ class BooleanLiteralMutationTest {
     }
 
     @Test
+    fun flipsWrittenLeftShortCircuitOperands() {
+        val program = compile(
+            directory,
+            operators = listOf("boolean-literal"),
+            jvm = """
+                fun and(value: Boolean) = true && value
+                fun or(value: Boolean) = false || value
+                fun main() {
+                    println("and " + and(1 < 2))
+                    println("or " + or(1 > 2))
+                }
+            """.trimIndent(),
+        )
+
+        program.assertMutantOutputs(
+            original = listOf("and true", "or false"),
+            ("true" to "false") to listOf("and false"),
+            ("false" to "true") to listOf("or true"),
+        )
+    }
+
+    @Test
+    fun flipsWhenConstantsWithAUserDefinedFallback() {
+        val program = compile(
+            directory,
+            operators = listOf("boolean-literal"),
+            jvm = """
+                fun noWhenBranchMatchedException() = 2
+                fun branch(value: Boolean) = when (value) { true -> 1; else -> noWhenBranchMatchedException() }
+                fun main() = println("branch " + branch(1 < 2))
+            """.trimIndent(),
+        )
+
+        program.assertMutantOutputs(listOf("branch 1"), ("true" to "false") to listOf("branch 2"))
+    }
+
+    @Test
     fun skipsConstantsOfTheCompilerAndEndlessLoops() {
         val manifest = compile(
             directory,
