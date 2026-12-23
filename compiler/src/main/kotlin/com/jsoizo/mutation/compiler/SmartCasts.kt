@@ -26,9 +26,12 @@ import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
+import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
 import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.types.isPrimitiveType
+import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.isNullable
+import org.jetbrains.kotlin.ir.util.isSubtypeOf
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.ir.visitors.acceptVoid
@@ -42,7 +45,9 @@ internal fun MutationContext.breaksSmartCast(condition: IrExpression, outcome: B
 
 /** [value] is the symbols of a stable value such as `q.v`. [type] is null if the check only rules out `null`. */
 private data class Narrowing(val value: List<IrSymbol>, val type: IrType?) {
-    fun implies(other: Narrowing) = value == other.value && (other.type == null || other.type == type)
+    val excludesNull get() = type?.isNullable() != true
+
+    fun implies(other: Narrowing) = value == other.value && (other.type == type || other.type == null && excludesNull)
 }
 
 private fun MutationContext.narrowings(condition: IrExpression, outcome: Boolean): List<Narrowing> = when (condition) {
@@ -98,8 +103,13 @@ private fun combine(logical: IrWhen, outcome: Boolean, left: List<Narrowing>, ri
     if (logical.isAnd == outcome) {
         left + right
     } else {
-        left.filter { narrowing -> right.any { it.value == narrowing.value } }
-            .map { narrowing -> if (right.any { it.implies(narrowing) }) narrowing else narrowing.copy(type = null) }
+        left.mapNotNull { narrowing ->
+            when {
+                right.any { it.implies(narrowing) } -> narrowing
+                narrowing.excludesNull && right.any { it.value == narrowing.value && it.excludesNull } -> narrowing.copy(type = null)
+                else -> null
+            }
+        }
     }
 
 private fun IrCall.isEquality() =
@@ -118,14 +128,16 @@ private fun IrCall.comparedToBoolean(): List<Pair<IrExpression, Boolean>> {
 private fun IrExpression.isKnownNotNull(equal: Boolean) =
     if (equal) !type.isNullable() else this is IrConst && value == null
 
-private fun IrTypeOperatorCall.typeNarrowings(): List<Narrowing> =
-    listOfNotNull(argument.stableValue()?.let { Narrowing(it, typeOperand) }) + argument.narrowingsIfNotNull()
+private fun IrTypeOperatorCall.typeNarrowings(nonNull: Boolean = !typeOperand.isNullable()): List<Narrowing> {
+    val typeCheck = argument.stableValue()?.let { Narrowing(it, typeOperand) }
+    return listOfNotNull(typeCheck) + if (nonNull) argument.narrowingsIfNotNull() else emptyList()
+}
 
 /** `x?.length != null` and `(x as? T) != null` also narrow `x`. */
 private fun IrExpression.narrowingsIfNotNull(): List<Narrowing> {
     val narrowedInside = when (this) {
         is IrTypeOperatorCall -> when {
-            operator == IrTypeOperator.SAFE_CAST -> typeNarrowings()
+            operator == IrTypeOperator.SAFE_CAST -> typeNarrowings(nonNull = true)
             isImplicit() -> argument.narrowingsIfNotNull()
             else -> emptyList()
         }
@@ -251,10 +263,10 @@ private fun MutationContext.hasCast(narrowing: Narrowing, element: IrElement?): 
 
         override fun visitTypeOperator(expression: IrTypeOperatorCall) {
             // `null is T` is false, so the implicit cast to `Any` in a later type check cannot fail
-            val isSafeCheck = narrowing.type == null && expression.argument.isCast(narrowing) &&
+            val isSafeCheck = narrowing.type == null && isCast(expression.argument, narrowing) &&
                 expression.operator in setOf(IrTypeOperator.INSTANCEOF, IrTypeOperator.NOT_INSTANCEOF)
             if (isSafeCheck) return
-            found = found || expression.isCast(narrowing)
+            found = found || isCast(expression, narrowing)
             super.visitTypeOperator(expression)
         }
 
@@ -270,5 +282,10 @@ private fun MutationContext.hasCast(narrowing: Narrowing, element: IrElement?): 
     return found
 }
 
-private fun IrExpression.isCast(narrowing: Narrowing) =
-    this is IrTypeOperatorCall && operator == IrTypeOperator.IMPLICIT_CAST && argument.stableValue() == narrowing.value
+private fun MutationContext.isCast(expression: IrExpression, narrowing: Narrowing): Boolean {
+    if (expression !is IrTypeOperatorCall || expression.operator != IrTypeOperator.IMPLICIT_CAST ||
+        expression.argument.stableValue() != narrowing.value
+    ) return false
+    return narrowing.excludesNull || !expression.argument.type.makeNotNull()
+        .isSubtypeOf(expression.typeOperand.makeNotNull(), IrTypeSystemContextImpl(builtIns))
+}

@@ -168,6 +168,17 @@ class SmartCastTest {
         )
     }
 
+    @Test
+    fun preservesANullCheckBeforeANullableTypeCheck() {
+        assertChanges(
+            "logical-operand",
+            "fun f(x: Any?) = x != null && x is CharSequence? && x.hashCode() > 0" to listOf(
+                "x != null && x is CharSequence?" to "x != null",
+                "x != null && x is CharSequence? && x.hashCode() > 0" to "x != null && x is CharSequence?",
+            ),
+        )
+    }
+
     private fun assertChanges(operator: String, vararg cases: Pair<String, List<Pair<String, String>>>) {
         val source = cases.withIndex().joinToString("\n") { (index, case) -> "object Case$index { ${case.first} }" }
         val changesByLine = compile(directory, operators = listOf(operator), jvm = source).manifest

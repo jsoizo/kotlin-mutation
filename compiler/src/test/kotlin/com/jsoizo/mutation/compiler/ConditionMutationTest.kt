@@ -86,6 +86,22 @@ class ConditionMutationTest {
     }
 
     @Test
+    fun distinguishesAnExplicitElseFromTheGeneratedExhaustivenessFallback() {
+        assertEquals(
+            listOf("a" to "false", "true" to "false"),
+            changes(
+                "condition",
+                """
+                    fun noWhenBranchMatchedException() = 0
+                    fun throwNoWhenBranchMatchedException() = 0
+                    fun f(a: Boolean) = when { a -> 1; else -> noWhenBranchMatchedException() }
+                    fun g(a: Boolean) = when (a) { true -> 1; else -> throwNoWhenBranchMatchedException() }
+                """,
+            ),
+        )
+    }
+
+    @Test
     fun keepsOneOperandOfWrittenLogicalOperators() {
         val changes = changes(
             "logical-operand",

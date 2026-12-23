@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 
 internal val conditionOperator = MutationOperator(
     id = "condition",
@@ -27,7 +28,7 @@ private fun MutationContext.conditionMutant(condition: IrExpression, fixed: Bool
     val conditional = parentOf(branch) as? IrWhen ?: return null
     val canBeFixed = when (conditional.origin) {
         IrStatementOrigin.IF -> !fixed || branch !== conditional.branches.last()
-        IrStatementOrigin.WHEN -> !fixed && !conditional.throwsWithoutMatch()
+        IrStatementOrigin.WHEN -> !fixed && !throwsWithoutMatch(conditional)
         else -> false
     }
     val isUnchanged = (condition as? IrConst)?.value == fixed
@@ -39,12 +40,11 @@ private fun MutationContext.conditionMutant(condition: IrExpression, fixed: Bool
     }
 }
 
-/** An exhaustive `when` without `else` ends in a generated call that throws. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrWhen.throwsWithoutMatch(): Boolean {
-    val lastCall = branches.last().result as? IrCall ?: return false
-    return lastCall.symbol.owner.name.asString() in
-        setOf("noWhenBranchMatchedException", "throwNoWhenBranchMatchedException")
+private fun MutationContext.throwsWithoutMatch(conditional: IrWhen): Boolean {
+    val lastCall = conditional.branches.last().result as? IrCall ?: return false
+    return lastCall.symbol == builtIns.noWhenBranchMatchedExceptionSymbol ||
+        lastCall.symbol.owner.fqNameWhenAvailable?.asString() == "kotlin.internal.throwNoWhenBranchMatchedException"
 }
 
 internal fun MutationBuilder.and(left: IrExpression, right: IrExpression): IrExpression =
