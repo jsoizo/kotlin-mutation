@@ -16,6 +16,7 @@ class LimitsTest {
         }
         val fitsLimit = fits(value)
         if (scenario == "timeout" && fitsLimit) Thread.sleep(60_000)
+        if (scenario == "test-process-crash" && fitsLimit) Runtime.getRuntime().halt(1)
         assertFalse(fitsLimit)
     }
 

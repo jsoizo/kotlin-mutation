@@ -164,6 +164,16 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun reportsTaskFailureAfterPassingTestsAsAnError() {
+        val result = runTarget(first = "crash", second = "postTestFails")
+        val report = result.toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.ERROR, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals("Gradle exited with 1, XML reported 0 failures", report.mutants[1].reason)
+        assertTrue(result.failed)
+    }
+
+    @Test
     fun rejectsMalformedTestResultsEvenAfterACrash() {
         val report = runTarget(first = "crash+brokenXml", second = "brokenXml").toReport()
 
@@ -434,8 +444,9 @@ internal object RunnerTestProcess {
             xml.parentFile.mkdirs()
             xml.writeText(if ("brokenXml" in behavior) document.removeSuffix("</testsuite>") else document)
         }
+        if (failed || crashed) directory.resolve("mutation/jvm-test-run-failed").createNewFile()
         val failedTask = when {
-            failed || crashed -> ":shared:jvmTest"
+            failed || crashed || "postTestFails" in behavior -> ":shared:jvmTest"
             "otherTaskFails" in behavior -> ":shared:compileKotlinJvm"
             else -> return
         }
