@@ -52,7 +52,6 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
     doLast {
         val verdicts = listOf("KILLED", "SURVIVED", "NO_COVERAGE")
         val probes = mapOf(
-            "reset-environment" to verdicts,
             "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
             "cross-target" to verdicts,
             "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
@@ -66,7 +65,11 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         }
 
         val scenarios = if (requested == null) {
-            mapOf("verdicts" to verdicts, "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"))
+            mapOf(
+                "verdicts" to verdicts,
+                "reset-environment" to verdicts,
+                "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"),
+            )
         } else {
             mapOf(requested to probes.getValue(requested))
         }

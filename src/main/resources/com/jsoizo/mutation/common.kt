@@ -1,8 +1,5 @@
 package com.jsoizo.mutation.runtime
 
-internal expect fun environment(name: String): String?
-internal expect fun recordHit(directory: String, id: Int)
-
 private val activeMutation = environment("KOTLIN_MUTATION_ID")?.let { id ->
     id.toInt() to requireNotNull(environment("KOTLIN_MUTATION_HITS"))
 }
