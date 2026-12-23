@@ -1,19 +1,27 @@
+@file:OptIn(org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi::class)
+
 package com.jsoizo.mutation.compiler
 
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
 import java.nio.file.Files
+import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
+import org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor
+import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
+import org.jetbrains.kotlin.config.CompilerConfiguration
 
 private val stdlib = File(Unit::class.java.protectionDomain.codeSource.location.toURI()).path
 
@@ -45,6 +53,7 @@ internal fun compile(
     directory: File,
     common: String = "",
     jvm: String,
+    operators: List<String> = emptyList(),
     sourceRoot: File = directory,
     extraSources: List<File> = emptyList(),
     plugin: File = File(System.getProperty("compilerPlugin")),
@@ -68,6 +77,7 @@ internal fun compile(
         "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.path}",
         "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${sourceRoot.path}",
         "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${runtime.path}",
+        *operators.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:operator=$it") }.toTypedArray(),
         "-d", classes.path,
         *sources.map { (_, file) -> file.path }.toTypedArray(),
     )
@@ -80,9 +90,42 @@ internal fun compile(
     )
 }
 
+internal val JsonObject.id get() = getValue("id").jsonPrimitive.int
+internal fun JsonObject.text(field: String) = getValue(field).jsonPrimitive.content
+internal fun List<JsonObject>.changes(): List<Pair<String, String>> = map { it.text("original") to it.text("replacement") }
+
+/** Returns a plugin directory that runs [registrar], which must be a top-level class, instead of the packaged plugin. */
+internal fun testPlugin(directory: File, registrar: KClass<out TestOperatorsRegistrar>): File =
+    directory.resolve("plugin").also { plugin ->
+        mapOf(
+            CommandLineProcessor::class to MutationCommandLineProcessor::class,
+            CompilerPluginRegistrar::class to registrar,
+        ).forEach { (service, implementation) ->
+            plugin.resolve("META-INF/services/${service.qualifiedName}").apply { parentFile.mkdirs() }
+                .writeText(implementation.qualifiedName!!)
+        }
+    }
+
+abstract class TestOperatorsRegistrar internal constructor(
+    private val operators: List<MutationOperator>,
+) : CompilerPluginRegistrar() {
+    override val pluginId = MutationCompilerPluginRegistrar().pluginId
+    override val supportsK2 = true
+
+    override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
+        val extension = MutationIrExtension(
+            configuration.getNotNull(manifestPath),
+            configuration.getNotNull(sourceRootPath),
+            configuration.get(toolsRootPath),
+            operators,
+        )
+        IrGenerationExtension.registerExtension(extension)
+    }
+}
+
 internal fun record(
     id: Int, line: Int, column: Int, endLine: Int, endColumn: Int, original: String, replacement: String,
-    file: String = "Jvm.kt",
+    file: String = "Jvm.kt", mutatorName: String = "EqualityOperator",
 ) = buildJsonObject {
     put("id", id)
     put("file", file)
@@ -90,7 +133,7 @@ internal fun record(
     put("column", column)
     put("endLine", endLine)
     put("endColumn", endColumn)
-    put("mutatorName", "EqualityOperator")
+    put("mutatorName", mutatorName)
     put("original", original)
     put("replacement", replacement)
 }

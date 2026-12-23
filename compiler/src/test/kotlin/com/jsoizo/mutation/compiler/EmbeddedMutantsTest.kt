@@ -1,17 +1,8 @@
-@file:OptIn(org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi::class)
-
 package com.jsoizo.mutation.compiler
 
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonPrimitive
-import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
-import org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor
-import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
-import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irFalse
 import org.jetbrains.kotlin.ir.builders.irGet
@@ -29,6 +20,7 @@ class EmbeddedMutantsTest {
     fun eachMutantChangesOnlyItsOwnComparison() {
         val program = compile(
             directory,
+            operators = listOf("boundary"),
             jvm = """
                 val evaluated = mutableListOf<String>()
                 fun <T> seen(name: String, value: T): T { evaluated += name; return value }
@@ -112,14 +104,6 @@ class EmbeddedMutantsTest {
 
     @Test
     fun selectsEachOfSeveralMutantsOnOneExpression() {
-        val plugin = directory.resolve("plugin")
-        mapOf(
-            CommandLineProcessor::class to MutationCommandLineProcessor::class,
-            CompilerPluginRegistrar::class to SeveralMutantsRegistrar::class,
-        ).forEach { (service, implementation) ->
-            plugin.resolve("META-INF/services/${service.qualifiedName}").apply { parentFile.mkdirs() }
-                .writeText(implementation.qualifiedName!!)
-        }
         val program = compile(
             directory,
             jvm = """
@@ -133,7 +117,7 @@ class EmbeddedMutantsTest {
                     println("evaluated " + evaluated.joinToString(""))
                 }
             """.trimIndent(),
-            plugin = plugin,
+            plugin = testPlugin(directory, SeveralMutantsRegistrar::class),
         )
 
         fun output(below: Boolean, equal: Boolean, above: Boolean) =
@@ -149,9 +133,6 @@ class EmbeddedMutantsTest {
             program.manifest.map { it.text("replacement") to program.run(it.id).output },
         )
     }
-
-    private val JsonObject.id get() = getValue("id").jsonPrimitive.int
-    private fun JsonObject.text(field: String) = getValue(field).jsonPrimitive.content
 }
 
 private val swapOperands = testOperator("swap-operands", "b() < a()") { call, current ->
@@ -170,26 +151,13 @@ private fun testOperator(
     id: String,
     replacement: String,
     embed: MutationBuilder.(call: IrCall, current: IrExpression) -> IrExpression,
-) = MutationOperator(id, "Test", enabledByDefault = true) { expression ->
+) = MutationOperator(id, enabledByDefault = true) { expression ->
     if (expression is IrCall && expression.origin == IrStatementOrigin.LT) {
-        listOf(Mutant(checkNotNull(rangeOf(expression)), replacement) { current -> embed(expression, current) })
+        listOf(Mutant("Test", checkNotNull(rangeOf(expression)), replacement) { current -> embed(expression, current) })
     } else {
         emptyList()
     }
 }
 
-class SeveralMutantsRegistrar : CompilerPluginRegistrar() {
-    override val pluginId = MutationCompilerPluginRegistrar().pluginId
-    override val supportsK2 = true
-
-    override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
-        val extension = MutationIrExtension(
-            configuration.getNotNull(manifestPath),
-            configuration.getNotNull(sourceRootPath),
-            configuration.get(toolsRootPath),
-            // The boundary mutant is embedded both after and before another mutant
-            listOf(swapOperands, boundaryOperator, alwaysFalse),
-        )
-        IrGenerationExtension.registerExtension(extension)
-    }
-}
+// The boundary mutant is embedded both after and before another mutant
+class SeveralMutantsRegistrar : TestOperatorsRegistrar(listOf(swapOperands, boundaryOperator, alwaysFalse))

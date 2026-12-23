@@ -8,8 +8,12 @@ import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.builders.irInt
 import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.expressions.IrMemberAccessExpression
+import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
+import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
@@ -17,13 +21,13 @@ internal val mutationOperators = listOf(boundaryOperator)
 
 internal class MutationOperator(
     val id: String,
-    val mutatorName: String,
     val enabledByDefault: Boolean,
     val find: MutationContext.(IrExpression) -> List<Mutant>,
 )
 
 /** [embed] receives the expression as already wrapped by the other mutants of the same expression. */
 internal class Mutant(
+    val mutatorName: String,
     val range: SourceRange,
     val replacement: String,
     val embed: MutationBuilder.(current: IrExpression) -> IrExpression,
@@ -31,12 +35,53 @@ internal class Mutant(
 
 internal data class SourceRange(val start: Int, val end: Int)
 
-internal class MutationContext(val source: String, val builtIns: IrBuiltIns) {
-    fun rangeOf(element: IrElement): SourceRange? =
-        SourceRange(element.startOffset, element.endOffset)
-            .takeIf { it.start >= 0 && it.end in it.start..source.length }
+internal class MutationContext(
+    val source: String,
+    val builtIns: IrBuiltIns,
+    private val parents: Map<IrElement, IrElement>,
+) {
+    fun parentOf(element: IrElement): IrElement? = parents[element]
+
+    /** The IR range of `(a).b()` covers only `b()`, so this extends the range to the start of the receiver. */
+    fun rangeOf(element: IrElement): SourceRange? {
+        if (element is IrTypeOperatorCall && element.operator.name.startsWith("IMPLICIT_")) return rangeOf(element.argument)
+        val own = SourceRange(element.startOffset, element.endOffset)
+        if (own.start < 0 || own.end !in own.start..source.length) return null
+        val receiver = element.operands().mapNotNull(::rangeOf).minByOrNull { it.start }
+        if (receiver == null || receiver.end > own.start) return own
+
+        val closing = source.codeOffsets(SourceRange(receiver.end, own.start)).count { source[it] == ')' }
+        val start = generateSequence(receiver.start) { source.lastIndexOf('(', it - 1) }.elementAt(closing)
+        return own.copy(start = start).takeIf { start >= 0 }
+    }
 
     fun textOf(range: SourceRange): String = source.substring(range.start, range.end)
+
+    /** Returns the text of [range] after replacing the first [token] in [searched] that is not inside a comment. */
+    fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
+        val start = source.codeOffsets(searched).firstOrNull { source.startsWith(token, it) } ?: return null
+        return textOf(range.copy(end = start)) + replacement + textOf(range.copy(start = start + token.length))
+    }
+}
+
+private fun IrElement.operands(): List<IrExpression> = when (this) {
+    is IrMemberAccessExpression<*> -> arguments.filterNotNull()
+    is IrBlock -> listOfNotNull((statements.firstOrNull() as? IrVariable)?.initializer.takeIf { origin == IrStatementOrigin.SAFE_CALL })
+    else -> emptyList()
+}
+
+private fun String.codeOffsets(range: SourceRange): Sequence<Int> = sequence {
+    var index = range.start
+    var commentDepth = 0
+    while (index < range.end) {
+        when {
+            startsWith("/*", index) -> { commentDepth++; index += 2 }
+            commentDepth > 0 && startsWith("*/", index) -> { commentDepth--; index += 2 }
+            commentDepth > 0 -> index++
+            startsWith("//", index) -> index = indexOf('\n', index).takeIf { it >= 0 } ?: range.end
+            else -> yield(index++)
+        }
+    }
 }
 
 internal class MutationBuilder(

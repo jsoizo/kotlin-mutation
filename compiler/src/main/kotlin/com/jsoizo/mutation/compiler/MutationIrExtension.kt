@@ -16,7 +16,7 @@ internal class MutationIrExtension(
     private val manifest: File,
     sourceRoot: File,
     toolsRoot: File?,
-    private val operators: List<MutationOperator> = mutationOperators.filter { it.enabledByDefault },
+    private val operators: List<MutationOperator>,
 ) : IrGenerationExtension {
     private val sourceRoot = sourceRoot.canonicalFile.toPath()
     private val toolsRoot = toolsRoot?.canonicalFile?.toPath()
@@ -49,8 +49,9 @@ internal class MutationIrExtension(
         }.sortedBy { (path, _) -> path }
 
         val mutantsByFile = files.map { (path, file) ->
-            val context = MutationContext(file.normalizedSource(), builtIns)
-            file to context.findMutants(file, operators).map { it to context.describe(it, path, file.fileEntry) }
+            val candidates = file.mutationCandidateExpressions()
+            val context = MutationContext(file.normalizedSource(), builtIns, candidates.parents)
+            file to context.findMutants(candidates.expressions, operators).map { it to context.describe(it, path, file.fileEntry) }
         }
         val ids = mutantsByFile.flatMap { (_, mutants) -> mutants.map { (_, mutation) -> mutation } }.distinct()
             .withIndex().associate { (index, mutation) -> mutation to index + 1 }
@@ -76,6 +77,6 @@ private fun MutationContext.describe(found: FoundMutant, path: String, entry: Ir
     val end = entry.getLineAndColumnNumbers(range.end)
     return Mutation(
         path, start.line + 1, start.column + 1, end.line + 1, end.column + 1,
-        found.operator.mutatorName, textOf(range), found.mutant.replacement,
+        found.mutant.mutatorName, textOf(range), found.mutant.replacement,
     )
 }
