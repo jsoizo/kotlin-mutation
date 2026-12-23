@@ -1,8 +1,10 @@
 package com.jsoizo.mutation.compiler
 
+import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
@@ -62,7 +64,7 @@ internal fun IrFile.mutationCandidateExpressions(): MutationCandidateExpressions
         }
 
         override fun visitValueParameter(declaration: IrValueParameter) {
-            if (!declaration.hasExpectDefault()) super.visitValueParameter(declaration)
+            if (!declaration.hasExpectDefault() && !declaration.isAnnotationParameter()) super.visitValueParameter(declaration)
         }
     })
     return MutationCandidateExpressions(expressions, parents)
@@ -72,6 +74,10 @@ internal fun IrFile.mutationCandidateExpressions(): MutationCandidateExpressions
 private fun IrDeclaration.isWritten(): Boolean =
     // The type of the origin constants differs between patch releases of Kotlin, so their names are compared
     origin.name in setOf("DEFINED", "LOCAL_FUNCTION", "LOCAL_FUNCTION_FOR_LAMBDA")
+
+/** The default value of an annotation parameter must stay a constant. */
+private fun IrValueParameter.isAnnotationParameter(): Boolean =
+    ((parent as? IrConstructor)?.parent as? IrClass)?.kind == ClassKind.ANNOTATION_CLASS
 
 /** The compiler copies the default arguments of an `expect` function to its `actual` function, where the source has none. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)

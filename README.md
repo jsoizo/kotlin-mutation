@@ -109,7 +109,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 ## Limitations
 
 - Supports only JVM and macOS Arm64 targets.
-- Skips expressions in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
+- Skips expressions in `const val` initializers, annotation arguments and their defaults, and default arguments of `expect` declarations.
 - Does not skip calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`.
 - Does not flip `true` in `while (true)` or remove the sign of a literal such as `-1`.
 - Does not mutate arithmetic on `Char`, unsigned integers, or classes with their own operators.

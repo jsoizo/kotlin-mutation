@@ -48,8 +48,9 @@ class BooleanLiteralMutationTest {
             directory,
             operators = listOf("boolean-literal"),
             jvm = """
+                annotation class Marker(val enabled: Boolean = true)
                 const val ENABLED = true
-                fun reference() = ENABLED
+                @Marker fun reference() = ENABLED
                 fun operands(a: Boolean, b: Boolean) = a && b || a
                 fun rightOperands(a: Boolean) = (a || true) && false
                 fun alternatives(a: Boolean?) = when (a) { true, false -> 1; else -> 2 }
@@ -61,11 +62,11 @@ class BooleanLiteralMutationTest {
 
         assertEquals(
             listOf(
-                record(1, 4, 39, 4, 43, "true", "false", mutatorName = "BooleanLiteral"),
-                record(2, 4, 48, 4, 53, "false", "true", mutatorName = "BooleanLiteral"),
-                record(3, 5, 44, 5, 48, "true", "false", mutatorName = "BooleanLiteral"),
-                record(4, 5, 50, 5, 55, "false", "true", mutatorName = "BooleanLiteral"),
-                record(5, 8, 28, 8, 33, "false", "true", mutatorName = "BooleanLiteral"),
+                record(1, 5, 39, 5, 43, "true", "false", mutatorName = "BooleanLiteral"),
+                record(2, 5, 48, 5, 53, "false", "true", mutatorName = "BooleanLiteral"),
+                record(3, 6, 44, 6, 48, "true", "false", mutatorName = "BooleanLiteral"),
+                record(4, 6, 50, 6, 55, "false", "true", mutatorName = "BooleanLiteral"),
+                record(5, 9, 28, 9, 33, "false", "true", mutatorName = "BooleanLiteral"),
             ),
             manifest,
         )
