@@ -1,6 +1,6 @@
 # Kotlin Mutation
 
-A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMutant` task mutates `Int` `<` comparisons to `<=` and reports whether `jvm` and `macosArm64` tests detect each mutation.
+A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMutant` task changes whether a comparison includes its boundary (`<` ↔ `<=`, `>` ↔ `>=`) and reports whether `jvm` and `macosArm64` tests detect each mutation.
 
 ## Try the sample
 
@@ -98,8 +98,8 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 ## Limitations
 
 - Supports only JVM and macOS Arm64 targets.
-- Mutates only `<` to `<=` on non-null `Int` comparisons whose operands are regular parameters, local `val`/`var` declarations, or integer literals (with at least one parameter or local variable).
-- Skips comparisons in default arguments of `expect` declarations.
+- Mutates only the `<`, `<=`, `>`, and `>=` operators.
+- Skips comparisons in `const val` initializers, annotation arguments, and default arguments of `expect` declarations.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.

@@ -5,6 +5,9 @@ jvm src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE
 jvm src/commonMain/kotlin/Logic.kt:17:12 KILLED
 jvm src/commonMain/kotlin/Logic.kt:27:12 TIMEOUT
 jvm src/commonMain/kotlin/Logic.kt:35:9 KILLED
+jvm src/commonMain/kotlin/Logic.kt:39:53 KILLED
+jvm src/commonMain/kotlin/Logic.kt:41:68 SURVIVED
+jvm src/commonMain/kotlin/Logic.kt:43:58 KILLED
 jvm src/jvmMain/kotlin/Connection.kt:3:54 KILLED
 macosArm64 src/commonMain/kotlin/Logic.kt:3:44 KILLED
 macosArm64 src/commonMain/kotlin/Logic.kt:5:48 SURVIVED
@@ -13,4 +16,7 @@ macosArm64 src/commonMain/kotlin/Logic.kt:9:44 NO_COVERAGE
 macosArm64 src/commonMain/kotlin/Logic.kt:17:12 KILLED
 macosArm64 src/commonMain/kotlin/Logic.kt:27:12 TIMEOUT
 macosArm64 src/commonMain/kotlin/Logic.kt:35:9 KILLED
+macosArm64 src/commonMain/kotlin/Logic.kt:39:53 KILLED
+macosArm64 src/commonMain/kotlin/Logic.kt:41:68 SURVIVED
+macosArm64 src/commonMain/kotlin/Logic.kt:43:58 KILLED
 macosArm64 src/macosArm64Main/kotlin/Connection.kt:3:54 KILLED
