@@ -40,4 +40,19 @@ class Boundary {
     fun countsStopsUntilTheLastOne() {
         assertEquals(3, totalStopsUntil(0, 3))
     }
+
+    @Test
+    fun suitcaseAtWeightLimitHasNoFee() {
+        assertFalse(needsHeavyBagFee(Suitcase(23)))
+    }
+
+    @Test
+    fun flightWithFreeSeatsIsNotFullyBooked() {
+        assertFalse(isFullyBooked(listOf("Ada", "Grace"), 3))
+    }
+
+    @Test
+    fun passengersWithTheSameNameBoardTogether() {
+        assertFalse(boardsBefore("Ada", "Ada"))
+    }
 }

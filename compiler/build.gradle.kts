@@ -45,6 +45,9 @@ tasks.test {
     useJUnitPlatform()
     dependsOn(tasks.jar)
     systemProperty("compilerPlugin", tasks.jar.get().archiveFile.get().asFile.path)
+    val runtimeSources = rootProject.layout.projectDirectory.dir("src/main/resources/com/jsoizo/mutation")
+    inputs.dir(runtimeSources)
+    systemProperty("runtimeSources", runtimeSources.asFile.path)
 }
 
 for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get())) {

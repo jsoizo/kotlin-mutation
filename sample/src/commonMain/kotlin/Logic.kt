@@ -33,3 +33,11 @@ fun boardingGroups(passengers: Int): Int {
 
 fun totalStopsUntil(stop: Int, lastStop: Int): Int =
     if (stop < lastStop) 1 + totalStopsUntil(minOf(stop + 1, lastStop), lastStop) else 0
+
+class Suitcase(val weight: Int)
+
+fun needsHeavyBagFee(suitcase: Suitcase): Boolean = suitcase.weight > 23
+
+fun isFullyBooked(passengers: List<String>, seats: Int): Boolean = passengers.count() >= seats
+
+fun boardsBefore(name: String, other: String): Boolean = name < other

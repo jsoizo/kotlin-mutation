@@ -1,12 +1,22 @@
 package com.jsoizo.mutation.runtime
 
-private val activeMutation = environment("KOTLIN_MUTATION_ID")?.let { id ->
-    id.toInt() to requireNotNull(environment("KOTLIN_MUTATION_HITS"))
-}
+private const val BASELINE = 0
+private const val NOT_RUNNING = -1
+
+private val activeId = environment("KOTLIN_MUTATION_ID")?.toInt() ?: NOT_RUNNING
+private val hitDirectory = environment("KOTLIN_MUTATION_HITS")
+
+// recordHit is too slow to call each time an expression runs
+private val recorded = BooleanArray(65_536)
 
 internal fun select(id: Int): Boolean {
-    val (activeId, hitDirectory) = activeMutation ?: return false
-    val selected = activeId == id
-    if (activeId == 0 || selected) recordHit(hitDirectory, id)
+    val selected = id == activeId
+    if (selected || activeId == BASELINE) recordOnce(id)
     return selected
+}
+
+private fun recordOnce(id: Int) {
+    if (id < recorded.size && recorded[id]) return
+    recordHit(requireNotNull(hitDirectory), id)
+    if (id < recorded.size) recorded[id] = true
 }
