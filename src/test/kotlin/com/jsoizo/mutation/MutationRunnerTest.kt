@@ -5,7 +5,9 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,13 +95,49 @@ class MutationRunnerTest {
         val report = runTarget(first = "detachedTest+hang+noHit", timeout = 3).toReport()
 
         assertEquals("Gradle exceeded 3s; expected hit for 1, found []", report.mutants.first().reason)
-        val pid = directory.resolve("detached.pid").readText().toLong()
-        ProcessHandle.of(pid).ifPresent { process ->
-            try {
-                process.onExit().get(5, TimeUnit.SECONDS)
-            } finally {
-                process.destroyForcibly()
-            }
+        assertDetachedTestStopped()
+    }
+
+    @Test
+    fun stopsTestProcessWithAReplacedEnvironmentAfterATimeout() {
+        runTarget(first = "detachedTest+replacedEnvironment+hang", timeout = 3)
+
+        assertDetachedTestStopped()
+    }
+
+    @Test
+    fun stopsTestProcessThatOutlivesGradleAfterAnInterruption() {
+        val outcome = CompletableFuture<Result<TargetResult>>()
+        val runner = thread { outcome.complete(runCatching { runTarget(first = "detachedTest+hang", timeout = 60) }) }
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (!detachedPid.exists() && runner.isAlive && System.nanoTime() < deadline) Thread.sleep(50)
+        runner.interrupt()
+
+        assertIs<InterruptedException>(outcome.get(30, TimeUnit.SECONDS).exceptionOrNull())
+        assertDetachedTestStopped()
+    }
+
+    @Test
+    fun keepsUnrelatedProcessFromTheWorkDirectoryAfterATimeout() {
+        // macOS kills copies of system binaries such as sleep, but not a copy of the JDK launcher
+        val javaHome = File(System.getProperty("java.home"))
+        val executable = javaHome.resolve("bin/java").copyTo(directory.resolve("jdk/bin/java"))
+        executable.setExecutable(true)
+        Files.createSymbolicLink(directory.resolve("jdk/lib").toPath(), javaHome.resolve("lib").toPath())
+        val started = directory.resolve("unrelated.pid")
+        val builder = ProcessBuilder(
+            executable.path, "-cp", System.getProperty("java.class.path"), DetachedTestProcess::class.java.name, started.path,
+        ).redirectErrorStream(true).redirectOutput(directory.resolve("unrelated.log"))
+        builder.environment()[HITS_ENV] = directory.resolve("hits-of-another-run").path
+        val process = builder.start()
+        try {
+            while (!started.exists() && process.isAlive) Thread.sleep(50)
+            val report = runTarget(first = "hang", timeout = 3).toReport()
+
+            assertEquals(ReportStatus.TIMEOUT, report.mutants.first().status)
+            assertFalse(process.waitFor(1, TimeUnit.SECONDS), "The timeout stopped an unrelated process")
+        } finally {
+            process.destroyForcibly().waitFor()
         }
     }
 
@@ -300,6 +338,18 @@ class MutationRunnerTest {
         }
     }
 
+    private val detachedPid get() = directory.resolve("detached.pid")
+
+    private fun assertDetachedTestStopped() {
+        ProcessHandle.of(detachedPid.readText().toLong()).ifPresent { process ->
+            try {
+                process.onExit().get(5, TimeUnit.SECONDS)
+            } finally {
+                process.destroyForcibly()
+            }
+        }
+    }
+
     private fun assertMutantErrors(first: Pair<String, String>, second: Pair<String, String>) {
         val result = runTarget(first = first.first, second = second.first)
         val report = result.toReport()
@@ -394,7 +444,7 @@ internal object RunnerTestProcess {
             manifest.writeText(manifest.readText().replace("a < b", "b < a"))
         }
         if ("deleteManifest" in behavior) directory.resolve("mutation/jvm.json").delete()
-        if ("detachedTest" in behavior) startDetachedTest(directory)
+        if ("detachedTest" in behavior) startDetachedTest(directory, hitDirectory, "replacedEnvironment" in behavior)
         if ("hang" in behavior) Thread.sleep(30_000)
 
         val failed = "fail" in behavior
@@ -424,18 +474,16 @@ internal object RunnerTestProcess {
         exitProcess(1)
     }
 
-    private fun startDetachedTest(directory: File) {
-        // macOS kills copies of system binaries such as sleep, but not a copy of the JDK launcher
-        val javaHome = File(System.getProperty("java.home"))
-        val executable = directory.resolve("jdk/bin/java")
-        javaHome.resolve("bin/java").copyTo(executable)
-        executable.setExecutable(true)
-        Files.createSymbolicLink(directory.resolve("jdk/lib").toPath(), javaHome.resolve("lib").toPath())
+    private fun startDetachedTest(directory: File, hitDirectory: File, replacedEnvironment: Boolean) {
+        val java = File(System.getProperty("java.home"), "bin/java")
         val started = directory.resolve("detached.pid")
         val classpath = System.getProperty("java.class.path")
+        val property = if (replacedEnvironment) "'-D$HITS_ENV=${hitDirectory.path}'" else ""
         // The shell exits at once, so the test is not a descendant of this process, as with a Gradle daemon
-        val script = "'${executable.path}' -cp '$classpath' ${DetachedTestProcess::class.java.name} '${started.path}' >/dev/null 2>&1 &"
-        ProcessBuilder("sh", "-c", script).start().waitFor()
+        val script = "'${java.path}' $property -cp '$classpath' ${DetachedTestProcess::class.java.name} '${started.path}' >/dev/null 2>&1 &"
+        val builder = ProcessBuilder("sh", "-c", script)
+        if (!replacedEnvironment) builder.environment()[HITS_ENV] = hitDirectory.path
+        builder.start().waitFor()
         while (!started.exists()) Thread.sleep(50)
     }
 }

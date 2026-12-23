@@ -55,7 +55,6 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             "reset-environment" to verdicts,
             "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
             "cross-target" to verdicts,
-            "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
         )
         val requested = probe.orNull
         require(requested == null || requested in probes) { "Set integration.probe to one of ${probes.keys}." }
@@ -66,7 +65,11 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         }
 
         val scenarios = if (requested == null) {
-            mapOf("verdicts" to verdicts, "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"))
+            mapOf(
+                "verdicts" to verdicts,
+                "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"),
+                "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
+            )
         } else {
             mapOf(requested to probes.getValue(requested))
         }
@@ -97,7 +100,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                         "-Pintegration.projectValue=project value", "-Dintegration.systemValue=system value",
                     )
                     if (offline) args("--offline")
-                    if (scenario == "timeout") args("-Pmutation.timeoutSeconds=20")
+                    if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
                     postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
                     environment("MUTATION_FIXTURE_VALUE", "environment value")

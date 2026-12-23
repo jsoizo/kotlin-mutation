@@ -17,7 +17,7 @@ internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3)
 
 internal class MutationRunner(
     target: String,
-    private val instrumentedBuild: File,
+    instrumentedBuild: File,
     output: File,
     private val gradleCommand: List<String>,
     private val buildTaskPath: String,
@@ -82,7 +82,7 @@ internal class MutationRunner(
     private fun prepare(): BaselineResult.Error? {
         val log = logDirectory.resolve("build.log")
         return try {
-            val exitCode = runGradle(gradleCommand + buildTaskPath, instrumentedBuild, log, 0, null).exitCode
+            val exitCode = runGradle(gradleCommand + buildTaskPath, log, 0, null).exitCode
             if (exitCode == 0) {
                 null
             } else {
@@ -98,7 +98,7 @@ internal class MutationRunner(
         return try {
             deleteTestResults(resultsDirectory)
             val (exitCode, hits) =
-                runGradle(gradleCommand + listOf(testTaskPath, "--rerun"), instrumentedBuild, log, activeId, timeoutSeconds)
+                runGradle(gradleCommand + listOf(testTaskPath, "--rerun"), log, activeId, timeoutSeconds)
             if (exitCode == null) return TestExecution.Timeout(log.path, hits, timeoutSeconds)
 
             val testResults = readTestResults(resultsDirectory)
