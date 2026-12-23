@@ -1,8 +1,5 @@
 package com.jsoizo.mutation.runtime
 
-internal expect fun environment(name: String): String?
-internal expect fun recordHit(directory: String, id: Int)
-
 private const val BASELINE = 0
 private const val NOT_RUNNING = -1
 

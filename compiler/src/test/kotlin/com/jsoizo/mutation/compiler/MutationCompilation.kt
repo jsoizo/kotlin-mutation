@@ -55,8 +55,8 @@ internal fun compile(
     val manifest = directory.resolve("manifest.json")
     val classes = directory.resolve("classes")
     val sources = listOf(
-        "common" to commonFile, "common" to runtime.resolve("common.kt"),
-        "jvm" to jvmFile, "jvm" to runtime.resolve("jvm.kt"),
+        "common" to commonFile, "jvm" to jvmFile,
+        "jvm" to runtime.resolve("common.kt"), "jvm" to runtime.resolve("jvm.kt"),
     ) + extraSources.map { "jvm" to it }
     val log = ByteArrayOutputStream()
     val exitCode = K2JVMCompiler().exec(

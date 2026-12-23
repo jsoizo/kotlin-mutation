@@ -37,7 +37,3 @@ tasks.named<Test>("jvmTest") {
         "cross-target" -> dependsOn("compileKotlinMacosArm64")
     }
 }
-
-if (scenario == "cross-target") {
-    tasks.named("compileKotlinMacosArm64") { mustRunAfter("compileKotlinJvm") }
-}
