@@ -6,19 +6,21 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 class TestResultsTest {
     @TempDir
     lateinit var directory: Path
 
     @Test
-    fun combinesSuitesAndCountsRepeatedTests() {
+    fun combinesSuitesAndCountsRepeatedTestsAndSumsTheirTime() {
         writeSuite(
             "B",
             """tests="3" skipped="1" failures="1"""",
             """
-                <testcase classname="B" name="repeated"/>
-                <testcase classname="B" name="repeated"><failure/></testcase>
+                <testcase classname="B" name="repeated" time="1.5"/>
+                <testcase classname="B" name="repeated" time="0.25"><failure/></testcase>
                 <testcase classname="B" name="ignored"><skipped/></testcase>
             """,
         )
@@ -32,6 +34,7 @@ class TestResultsTest {
                     TestCase("B", "ignored", skipped = true) to 1,
                 ),
                 failedTests = listOf("B.repeated", "C.broken"),
+                classDurations = mapOf("C" to Duration.ZERO, "B" to 1750.milliseconds),
             ),
             readTestResults(directory),
         )

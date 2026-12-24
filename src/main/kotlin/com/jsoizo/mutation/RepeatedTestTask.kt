@@ -24,15 +24,16 @@ import kotlin.time.measureTimedValue
 internal const val ACTIVE_ID_ENV = "KOTLIN_MUTATION_ID"
 internal const val HITS_ENV = "KOTLIN_MUTATION_HITS"
 
-internal data class TestRequest(val ids: List<Int>, val limitSeconds: Long, val runs: File, val logs: File)
-
 /** Runs the actions of [task] once per requested mutant, because starting a Gradle build for each one is slow. */
-internal class RepeatedTestTask(private val task: AbstractTestTask, private val request: TestRequest) {
+internal class RepeatedTestTask(private val task: AbstractTestTask, private val build: TestBuildFiles) {
+    private val request = build.readRequest()
+    private val actions = task.actions.toList()
+    private val state = TestTaskState.of(task)
     private var environment = emptyMap<String, String>()
     private val failures = TestRunFailureRecorder()
 
     // Gradle does not allow a different location for each run
-    private val results = request.runs.resolve("results")
+    private val results = build.directory.resolve("results")
 
     @Volatile
     private var log: PrintWriter? = null
@@ -40,10 +41,11 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
     fun install() {
         task.reports.junitXml.required.set(true)
         task.reports.junitXml.outputLocation.set(results)
+        task.reports.html.required.set(false)
+        task.binaryResultsDirectory.set(build.directory.resolve("binary"))
         task.ignoreFailures = false
         // It would limit all runs together
         task.timeout.set(null as Duration?)
-        task.addTestListener(failures)
         when (task) {
             // Unlike the environment, these survive a doFirst action that calls setEnvironment
             is Test -> task.jvmArgumentProviders.add(
@@ -55,40 +57,35 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
         val listener = StandardOutputListener { log?.append(it) }
         task.logging.addStandardOutputListener(listener)
         task.logging.addStandardErrorListener(listener)
-        val actions = task.actions.toList()
-        val state = TestTaskState.of(task)
-        // The runner starts a new build for the other mutants
-        val ids = if (state == null) request.ids.take(1) else request.ids
+        val excludedByProject = task.filter.excludePatterns.toSet()
+        // If the task can run only once, the runner starts a new build for the other mutants
+        val (ids, excludedTests) =
+            if (state == null) request.ids.take(1) to listOf(emptySet()) else request.ids to request.excludedTests
+        val parts = excludedTests.map { excludedByProject + it }
         task.actions = listOf(
             Action<Task> {
-                ids.forEach { id ->
-                    state?.restore()
-                    run(id, actions)
-                }
+                ids.forEach { run(it, parts) }
             },
         )
     }
 
-    private fun run(id: Int, actions: List<Action<in Task>>) {
-        val files = TestRunFiles(request.runs, id)
+    private fun run(id: Int, parts: List<Set<String>>) {
+        val files = build.run(id)
         files.start()
-        results.deleteRecursively()
         setEnvironment(mapOf(ACTIVE_ID_ENV to "$id", HITS_ENV to files.hits.absolutePath))
         failures.recorded = false
-        request.logs.resolve("$id.log").printWriter().use { writer ->
+        File(request.logs, "$id.log").printWriter().use { writer ->
             log = writer
             val timedOut = AtomicBoolean()
             val (failure, duration) = measureTimedValue {
                 stopTestsAfterLimit(timedOut) {
-                    runCatching {
-                        actions.forEach { it.execute(task) }
-                        checkEnvironment()
-                    }.exceptionOrNull()
+                    parts.withIndex().firstNotNullOfOrNull { (index, excluded) ->
+                        runPart(excluded, files.results.resolve("$index"))
+                    }
                 }
             }
             log = null
             failure?.let { generateSequence(it, Throwable::cause).forEach(writer::println) }
-            if (results.exists()) Files.move(results.toPath(), files.results.toPath())
             val result = when {
                 timedOut.get() -> TestTaskResult.TIMED_OUT
                 failure != null -> TestTaskResult.FAILED
@@ -96,6 +93,22 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
             }
             files.finish(TestRunOutcome(result, failures.recorded, duration.inWholeMilliseconds))
         }
+    }
+
+    private fun runPart(excluded: Set<String>, partResults: File): Throwable? {
+        results.deleteRecursively()
+        task.filter.setExcludePatterns(*excluded.toTypedArray())
+        state?.restore()
+        task.addTestListener(failures)
+        val failure = runCatching {
+            actions.forEach { it.execute(task) }
+            checkEnvironment()
+        }.exceptionOrNull()
+        if (results.exists()) {
+            Files.createDirectories(partResults.parentFile.toPath())
+            Files.move(results.toPath(), partResults.toPath())
+        }
+        return failure
     }
 
     private fun setEnvironment(variables: Map<String, String>) {
@@ -122,7 +135,7 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
         watchdog.scheduleWithFixedDelay({
             timedOut.set(true)
             childProcesses().filter { it.pid() !in existing }.forEach { it.destroyForcibly() }
-        }, request.limitSeconds, 1, TimeUnit.SECONDS)
+        }, request.limitSeconds.toLong(), 1, TimeUnit.SECONDS)
         try {
             return block()
         } finally {

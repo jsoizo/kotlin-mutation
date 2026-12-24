@@ -40,16 +40,10 @@ internal fun configureWorker(project: Project) {
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
         )
     }
-    project.providers.gradleProperty(IDS_PROPERTY).orNull?.let { ids ->
-        val request = TestRequest(
-            ids = ids.split(',').map(String::toInt),
-            limitSeconds = project.providers.gradleProperty(LIMIT_PROPERTY).get().toLong(),
-            runs = File(project.providers.gradleProperty(RUNS_PROPERTY).get()),
-            logs = File(project.providers.gradleProperty(LOGS_PROPERTY).get()),
-        )
+    project.providers.gradleProperty(TESTS_PROPERTY).orNull?.let { directory ->
         val task = project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java)
         // Build scripts can add actions to the task until the task graph is ready
-        project.gradle.taskGraph.whenReady { RepeatedTestTask(task.get(), request).install() }
+        project.gradle.taskGraph.whenReady { RepeatedTestTask(task.get(), TestBuildFiles(File(directory))).install() }
     }
     project.tasks.register(BUILD_TASK) { task ->
         // Mapping the provider instead would also depend on the test task itself

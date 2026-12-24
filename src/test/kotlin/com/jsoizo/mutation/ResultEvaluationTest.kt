@@ -13,11 +13,11 @@ class ResultEvaluationTest {
     fun observedTestFailuresTakePrecedenceOverTheTestRunFailure() {
         assertEquals(
             TestExecution.Failed(log, setOf(1), tests, KillCause.TestFailures(failedTests)),
-            evaluateCompletedTestRun(true, TestResults(tests, failedTests), true, setOf(1), log),
+            evaluateCompletedTestRun(true, TestResults(tests, failedTests, emptyMap()), true, setOf(1), log),
         )
         assertEquals(
             TestExecution.Error(log, "test task passed, but XML reported 1 failures"),
-            evaluateCompletedTestRun(false, TestResults(tests, failedTests), false, setOf(1), log),
+            evaluateCompletedTestRun(false, TestResults(tests, failedTests, emptyMap()), false, setOf(1), log),
         )
     }
 

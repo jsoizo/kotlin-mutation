@@ -57,11 +57,12 @@ class MutationPlugin : Plugin<Project> {
         val targets = available.filter { selection == null || it.name in selection }
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
         require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
+        val workers = project.providers.gradleProperty("mutation.workers").orNull?.toInt() ?: 1
+        require(workers > 0) { "mutation.workers must be positive" }
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
         val invocation = GradleInvocation(
             gradleHome = checkNotNull(project.gradle.gradleHomeDir),
             rootDir = project.rootDir,
-            output = output,
             workerPath = project.path,
             start = project.gradle.startParameter,
         )
@@ -70,8 +71,8 @@ class MutationPlugin : Plugin<Project> {
         val reportTargets = targets.associate { mutationTarget ->
             val target = mutationTarget.name
             val result = MutationRunner(
-                target, work, output, invocation.commandFor(target),
-                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout,
+                target, work, output, { invocation.commandFor(target, it) },
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout, workers,
             ).run()
             val report = result.toReport()
             report.skippedSources.forEach { path ->

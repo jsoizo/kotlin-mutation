@@ -70,6 +70,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "repeated-junit4" to verdicts,
+                "workers" to verdicts,
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
             )
         } else {
@@ -103,6 +104,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     )
                     if (offline) args("--offline")
                     if (scenario == "timeout") args("-Pmutation.timeoutSeconds=20")
+                    if (scenario == "workers") args("-Pmutation.workers=2")
                     postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
                     environment("MUTATION_FIXTURE_VALUE", "environment value")
@@ -152,6 +154,15 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     else -> listOf("integration.LimitsTest.checksBoundary()[jvm]")
                 }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
+            }
+            if (scenario == "workers") {
+                val testClasses = mutants.filter { it["status"] != "NO_COVERAGE" }.mapIndexed { worker, mutant ->
+                    output.resolve("work/mutation/runs/jvm/$worker/${mutant["id"]}/${mutant["id"]}/results").walk()
+                        .filter { it.extension == "xml" }.map { it.name }.toSet()
+                }
+                val fast = setOf("TEST-integration.LimitsTest.xml")
+                val expectedClasses = listOf(fast, fast + "TEST-integration.SlowLimitsTest.xml")
+                requireOutcome(testClasses == expectedClasses) { "$scenario expected test classes $expectedClasses, got $testClasses." }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
             requireOutcome(result.exitValue == expectedExit) {

@@ -32,9 +32,9 @@ class GradleInvocationTest {
             isOffline = true
         }
 
-        val invocation = GradleInvocation(gradleHome, rootDir, output, ":shared", start)
+        val invocation = GradleInvocation(gradleHome, rootDir, ":shared", start)
 
-        val command = invocation.commandFor("jvm")
+        val command = invocation.commandFor("jvm", output.resolve("cache"))
 
         assertEquals(gradleHome.resolve("bin/gradle").absolutePath, command.first())
         val consecutiveArguments = command.zipWithNext()
@@ -63,9 +63,9 @@ class GradleInvocationTest {
     fun selectsEachTargetIndependentlyForAnOnlineRootBuild() {
         val rootDir = File("root")
         val start = ProjectBuilder.builder().build().gradle.startParameter
-        val invocation = GradleInvocation(File("gradle"), rootDir, rootDir.resolve("build/mutation"), ":", start)
+        val invocation = GradleInvocation(File("gradle"), rootDir, ":", start)
 
-        val commands = listOf("jvm", "macosArm64").associateWith(invocation::commandFor)
+        val commands = listOf("jvm", "macosArm64").associateWith { invocation.commandFor(it, File("cache")) }
 
         for ((target, command) in commands) {
             assertFalse("--offline" in command)

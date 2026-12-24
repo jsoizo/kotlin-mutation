@@ -300,7 +300,9 @@ Some operators skip code that another operator already changes. The sections for
 
 1. **Build:** compile the target once with all mutants included, and compile and link its tests.
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
-3. **Mutants:** in one Gradle build, run the whole test task again for each reached mutant, with that mutant active. Each run starts new test processes.
+3. **Mutants:** in one Gradle build, run the whole test task again for each reached mutant, with that mutant active. Each run starts new test processes. With `-Pmutation.workers=<number>`, several builds share the mutants.
+
+If some test classes are slow, each run starts with the other classes and stops if one of them fails. Before that, the baseline runs once more to check that the tests pass in this order.
 
 The tests need no changes. Only the tests of the same module and target are used.
 

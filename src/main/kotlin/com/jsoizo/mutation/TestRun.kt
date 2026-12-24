@@ -8,14 +8,40 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 
 internal const val BASELINE_ID = 0
 
+/**
+ * Asks a worker build to run the tests once per mutant. [excludedTests] has one element for each part of the tests,
+ * and a failed part skips the parts after it.
+ */
+@Serializable
+internal data class TestRequest(
+    val ids: List<Int>,
+    val limitSeconds: Int,
+    val excludedTests: List<Set<String>>,
+    val logs: String,
+)
+
 internal enum class TestTaskResult { PASSED, FAILED, TIMED_OUT }
 
 @Serializable
 internal data class TestRunOutcome(val result: TestTaskResult, val testRunFailed: Boolean, val millis: Long)
 
-/** The files that a worker build writes when it runs the tests with the mutant [id]. */
-internal class TestRunFiles(runs: File, id: Int) {
-    private val directory = runs.resolve("$id")
+/** The files that the runner and one worker build use to talk to each other. */
+internal class TestBuildFiles(val directory: File) {
+    private val request = directory.resolve("request.json")
+
+    fun writeRequest(value: TestRequest) {
+        directory.deleteRecursively()
+        Files.createDirectories(directory.toPath())
+        request.writeText(Json.encodeToString(value))
+    }
+
+    fun readRequest(): TestRequest = Json.decodeFromString(request.readText())
+
+    fun run(id: Int) = TestRunFiles(directory.resolve("$id"))
+}
+
+/** The files that a worker build writes when it runs the tests with one mutant. */
+internal class TestRunFiles(private val directory: File) {
     private val outcome = directory.resolve("outcome.json")
     val hits = directory.resolve("hits")
     val results = directory.resolve("results")

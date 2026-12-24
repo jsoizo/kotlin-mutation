@@ -81,7 +81,7 @@ Each row in `report.html` represents one mutation, showing its location, source 
 
 | Status | Meaning |
 | --- | --- |
-| `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. |
+| `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. Slow test classes are not run if a fast one already failed. |
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
 | `NO_COVERAGE` | The baseline run never reached a state where the mutation could change the result. For example, replacing a condition with `false` has no coverage if the condition was never true, and `a ?: b` and `a?.b` have none if `a` was always `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
@@ -94,6 +94,8 @@ If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `
 
 For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation. All mutations of a target are tested in one Gradle build, which repeats the test task, including its `doFirst` and `doLast` actions. Tasks that the test task depends on run once per build, not once per mutation.
 
+A test class that takes longer than starting the tests again runs only if the other classes pass. The plugin does this only if the tests also pass that way without a mutation.
+
 | Step | Default time limit |
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
@@ -101,6 +103,12 @@ For each target, the plugin compiles and links the tests, runs them once without
 | Test run of each mutation | 3 × baseline duration + 10 seconds |
 
 To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit.
+
+### Use more CPU cores
+
+To test several mutations at the same time, pass `-Pmutation.workers=<number>` (for example, `-Pmutation.workers=4`). The default is 1. Each worker is a separate Gradle build with its own daemon and test processes, so the workers need more memory.
+
+Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
 
 ### JSON report
 
