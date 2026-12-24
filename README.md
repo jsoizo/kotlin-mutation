@@ -22,6 +22,8 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | `..`, `..<`, `until` | Switch whether the range includes its end (`..` ↔ `..<`, `until` → `..`) |
 | `break`, `continue` | Swap the two jumps (`break` ↔ `continue`), keeping the label |
 
+For the exact rules of each mutation and how its status is decided, see the [mutation specification](docs/mutations.md).
+
 ## Try the sample
 
 Run the sample with JDK 25; CI also tests JVM-only runs on JDK 17. The `macosArm64` target requires an Apple Silicon Mac with Xcode Command Line Tools.
