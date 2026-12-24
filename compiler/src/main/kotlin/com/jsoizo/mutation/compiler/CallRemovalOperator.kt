@@ -1,6 +1,7 @@
 package com.jsoizo.mutation.compiler
 
 import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.builders.IrBuilder
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irUnit
@@ -9,14 +10,13 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.expressions.IrBranch
-import org.jetbrains.kotlin.ir.expressions.IrBreak
+import org.jetbrains.kotlin.ir.expressions.IrBreakContinue
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrCatch
-import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
-import org.jetbrains.kotlin.ir.expressions.IrElseBranch
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
+import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
@@ -78,14 +78,10 @@ private fun MutationContext.canLeaveFunctionWithoutResult(call: IrCall): Boolean
     var child: IrElement = call
     for (parent in generateSequence(parentOf(call), ::parentOf)) {
         if (parent is IrReturn || (parent is IrFunction && parentOf(parent) !is IrFunctionExpression)) return false
+        if (parent is IrContainerExpression && leaveFunction(parent.statements.after(child))) return false
         if (parent is IrBlockBody) {
             val function = parentOf(parent) as? IrSimpleFunction
-            if (function != null && !function.returnType.isUnit()) {
-                return parent.statements.asSequence()
-                    .dropWhile { it !== child }
-                    .drop(1)
-                    .none { it.neverCompletes() }
-            }
+            if (function != null && !function.returnType.isUnit()) return parent.statements.after(child).none { it.neverCompletes() }
         }
         if (parent is IrLoop && parent.neverCompletes()) return false
         child = parent
@@ -93,26 +89,26 @@ private fun MutationContext.canLeaveFunctionWithoutResult(call: IrCall): Boolean
     return false
 }
 
-private fun IrElement.neverCompletes(): Boolean = when (this) {
-    is IrLoop -> (condition as? IrConst)?.value == true && !containsBreakOf(this)
-    is IrContainerExpression -> statements.any { it.neverCompletes() }
-    is IrTypeOperatorCall -> argument.neverCompletes()
-    is IrWhen -> branches.last() is IrElseBranch && branches.all { it.result.neverCompletes() }
-    is IrTry -> finallyExpression?.neverCompletes() == true ||
-        tryResult.neverCompletes() && catches.all { it.result.neverCompletes() }
-    is IrExpression -> type.isNothing()
-    else -> false
-}
+private fun List<IrStatement>.after(child: IrElement): List<IrStatement> = dropWhile { it !== child }.drop(1)
 
-private fun IrElement.containsBreakOf(loop: IrLoop): Boolean {
-    var found = false
-    acceptChildrenVoid(object : IrVisitorVoid() {
-        override fun visitElement(element: IrElement) {
-            found = found || element is IrBreak && element.loop == loop
-            if (!found) element.acceptChildrenVoid(this)
+/**
+ * Whether [statements] always end the function with a value.
+ * After a jump to a loop or a lambda around them, the function can still end without one. The compiler also accepts a read of
+ * a variable without a value here, if the removed call never completes.
+ */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun MutationContext.leaveFunction(statements: List<IrStatement>): Boolean {
+    if (statements.none { it.neverCompletes() }) return false
+    val elements = statements.flatMap { it.descendants() }.toSet()
+    return elements.none { element ->
+        when (element) {
+            is IrBreakContinue -> element.loop !in elements
+            is IrReturn -> element.returnTargetSymbol.owner.let { it !in elements && parentOf(it) is IrFunctionExpression }
+            is IrGetValue -> (element.symbol.owner as? IrVariable)
+                ?.let { it !in elements && it.initializer == null && !it.isLateinit } == true
+            else -> false
         }
-    })
-    return found
+    }
 }
 
 private fun IrCall.containsExit(): Boolean {
@@ -135,7 +131,7 @@ private fun IrCall.containsExit(): Boolean {
         }
 
         override fun visitExpression(expression: IrExpression) {
-            if (expression.type.isNothing() || expression is IrLoop && (expression.condition as? IrConst)?.value == true) {
+            if (expression.type.isNothing() || expression is IrLoop && expression.isEndless()) {
                 found = true
             }
             super.visitExpression(expression)

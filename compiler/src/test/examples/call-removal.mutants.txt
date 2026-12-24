@@ -26,8 +26,9 @@
 53:5 CallRemoval  l.forEach { if (it > 4) return it } → Unit
 56:60 CallRemoval  l.forEach { if (it > 5) return it } → Unit
 57:40 CallRemoval  l.forEach { if (it > 6) return it } → Unit
-72:33 CallRemoval  start() → Unit
-73:33 CallRemoval  loops() → Unit
-74:34 CallRemoval  nested(1) → Unit
-75:38 CallRemoval  nested(0) → Unit
-76:32 CallRemoval  stop() → Unit
+58:53 CallRemoval  l.forEach { if (it > 6) return it } → Unit
+73:33 CallRemoval  start() → Unit
+74:33 CallRemoval  loops() → Unit
+75:34 CallRemoval  nested(1) → Unit
+76:38 CallRemoval  nested(0) → Unit
+77:32 CallRemoval  stop() → Unit
