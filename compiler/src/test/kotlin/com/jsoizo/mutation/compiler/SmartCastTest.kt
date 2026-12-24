@@ -180,6 +180,23 @@ class SmartCastTest {
     }
 
     @Test
+    fun protectsSmartCastsFromBooleanContractArguments() {
+        val isTrue = "@OptIn(kotlin.contracts.ExperimentalContracts::class) fun isTrue(b: Boolean): Boolean " +
+            "{ kotlin.contracts.contract { returns(true) implies b }; return b }"
+        val isFalse = "@OptIn(kotlin.contracts.ExperimentalContracts::class) fun isFalse(b: Boolean): Boolean " +
+            "{ kotlin.contracts.contract { returns(true) implies (!b) }; return !b }"
+        assertChanges(
+            "condition",
+            "$isTrue; fun f(x: String?, l: List<String?>) = if (l.contains(x) && isTrue(x != null)) x.length else 0" to
+                listOf("l.contains(x) && isTrue(x != null)" to "false"),
+            "$isFalse; fun f(x: String?) = if (isFalse(x == null)) x.length else 0" to
+                listOf("isFalse(x == null)" to "false"),
+            "$isTrue; fun f(x: Any?) = if (isTrue(x is String)) x.length else 0" to
+                listOf("isTrue(x is String)" to "false"),
+        )
+    }
+
+    @Test
     fun recognizesContractsOfGettersAndMembers() {
         val import = "kotlin.contracts"
         val returnsTrue = "$import.contract { returns(true) implies"

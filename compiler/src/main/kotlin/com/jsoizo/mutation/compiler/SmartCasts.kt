@@ -29,6 +29,7 @@ import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
+import org.jetbrains.kotlin.ir.types.isBoolean
 import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.isNullable
@@ -95,8 +96,15 @@ private fun MutationContext.possibleNarrowings(condition: IrExpression, outcome:
     // An argument that is already cast was narrowed by an earlier check
     condition is IrCall && condition.canHaveContract() ->
         (condition.arguments.filterNotNull() - condition.unboxedArguments().toSet())
-            .filter { it.type.isNullable() || it !is IrTypeOperatorCall }
-            .mapNotNull { argument -> argument.stableValue()?.let { Narrowing(it, type = null) } }
+            .filterNot { it is IrTypeOperatorCall && it.isImplicit() && !it.type.isNullable() }
+            .flatMap { argument ->
+                val value = argument.stableValue()
+                when {
+                    value != null -> listOf(Narrowing(value, type = null))
+                    argument.type.isBoolean() -> narrowings(argument, true) + narrowings(argument, false)
+                    else -> emptyList()
+                }
+            }
     condition is IrWhen && condition.isLogical ->
         possibleNarrowings(condition.leftOperand, outcome) + possibleNarrowings(condition.rightOperand, outcome)
     else -> emptyList()
