@@ -65,11 +65,16 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         val scenarios = if (requested == null) {
             mapOf(
                 "verdicts" to verdicts,
+                "junit4" to verdicts,
+                "failing-finalizer" to listOf("ERROR", "ERROR", "ERROR"),
                 "reset-environment" to verdicts,
                 "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"),
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
+                "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
+                "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
+                "worker-settings" to verdicts,
             )
         } else {
             mapOf(requested to probes.getValue(requested))
@@ -102,6 +107,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     )
                     if (offline) args("--offline")
                     if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
+                    if (scenario == "worker-settings") args("--info", "-Dorg.gradle.daemon=false")
                     postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
                     environment("MUTATION_FIXTURE_VALUE", "environment value")
@@ -119,9 +125,15 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             val jvm = targets["jvm"] as Map<*, *>
             val baseline = (jvm["baseline"] as Map<*, *>?).orEmpty()
             val mutants = (jvm["mutants"] as List<*>).map { it as Map<*, *> }
-            val expectedBaseline = if (scenario == "failing-baseline") "ERROR" else "PASSED"
+            val expectedBaseline = if (scenario in setOf("failing-baseline", "failing-finalizer")) "ERROR" else "PASSED"
             requireOutcome(baseline["status"] == expectedBaseline) {
                 "$scenario expected baseline $expectedBaseline, got $baseline."
+            }
+            if (scenario == "failing-finalizer") {
+                val logFile = output.resolve(baseline["log"] as String)
+                requireOutcome(baseline["failedTests"] == null && "Fixture cleanup failed" in logFile.readText()) {
+                    "Expected a Gradle cleanup failure after passing tests, got $baseline."
+                }
             }
             val expressions = listOf("value < 10", "age < 12", "temperature < 15")
             val expected = expressions.zip(expectedStatuses).toMap()
@@ -145,8 +157,21 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             }
             val failure = if (scenario == "failing-baseline") baseline else mutants.singleOrNull { it["status"] == "KILLED" }
             if (failure != null) {
-                val failedTests = listOf("integration.LimitsTest.checksBoundary()[jvm]").takeIf { scenario != "test-process-crash" }
+                val failedTests = when (scenario) {
+                    "test-process-crash" -> null
+                    "junit4" -> listOf("integration.LimitsTest.checksBoundary[jvm]")
+                    else -> listOf("integration.LimitsTest.checksBoundary()[jvm]")
+                }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
+            }
+            val expectedLog = when (scenario) {
+                "daemon-crash" -> listOf("Gradle build daemon disappeared unexpectedly")
+                "worker-settings" -> listOf("Daemon will be stopped at the end of the build", "Task ':shared:jvmTest' is not up-to-date")
+                else -> emptyList()
+            }
+            if (expectedLog.isNotEmpty()) {
+                val workerLog = output.resolve(mutants.single { it["original"] == expressions.first() }["log"] as String).readText()
+                requireOutcome(expectedLog.all { it in workerLog }) { "$scenario expected $expectedLog in the worker log, got:\n$workerLog" }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
             requireOutcome(result.exitValue == expectedExit) {
