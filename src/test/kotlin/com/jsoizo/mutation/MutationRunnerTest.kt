@@ -433,9 +433,10 @@ class MutationRunnerTest {
     fun putsClassesInTheSecondPartWhenTheyTakeLongerThanStartingTheTestsAgain() {
         val classes = mapOf("Slow" to 6.seconds, "Fast" to 1.seconds, "Medium" to 2.seconds)
 
-        assertEquals(listOf(setOf("Slow"), setOf("Fast", "Medium")), splitTests(12.seconds, classes))
-        assertEquals(listOf(emptySet()), splitTests(20.seconds, classes))
-        assertEquals(listOf(emptySet()), splitTests(6.seconds, mapOf("Slow" to 6.seconds)))
+        assertEquals(listOf(setOf("Slow"), setOf("Fast", "Medium")), splitTests(12.seconds, classes, mutants = 10))
+        assertEquals(listOf(emptySet()), splitTests(20.seconds, classes, mutants = 10))
+        assertEquals(listOf(emptySet()), splitTests(6.seconds, mapOf("Slow" to 6.seconds), mutants = 10))
+        assertEquals(listOf(emptySet()), splitTests(12.seconds, classes, mutants = 1))
     }
 
     @Test

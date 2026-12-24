@@ -42,12 +42,14 @@ internal class TestBuildFiles(val directory: File) {
 
 /** The files that a worker build writes when it runs the tests with one mutant. */
 internal class TestRunFiles(private val directory: File) {
+    private val started = directory.resolve("started")
     private val outcome = directory.resolve("outcome.json")
     val hits = directory.resolve("hits")
     val results = directory.resolve("results")
 
     fun start() {
         Files.createDirectories(hits.toPath())
+        started.createNewFile()
     }
 
     fun finish(result: TestRunOutcome) {
@@ -57,7 +59,7 @@ internal class TestRunFiles(private val directory: File) {
     }
 
     /** The time when the run started, or null if it did not start. */
-    fun startedMillis(): Long? = hits.takeIf { it.exists() }?.let { directory.lastModified() }
+    fun startedMillis(): Long? = started.takeIf { it.exists() }?.lastModified()
 
     fun finishedMillis(): Long? = outcome.takeIf { it.exists() }?.lastModified()
 

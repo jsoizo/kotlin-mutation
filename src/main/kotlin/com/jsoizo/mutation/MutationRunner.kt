@@ -21,11 +21,15 @@ private val ALL_TESTS = listOf(emptySet<String>())
 internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
 
 /** Puts the slow test classes in a second part, because most mutants already fail in the first one. */
-internal fun splitTests(duration: Duration, classDurations: Map<String, Duration>): List<Set<String>> {
-    val startup = duration - classDurations.values.fold(Duration.ZERO, Duration::plus)
-    val (slow, fast) = classDurations.keys.partition { classDurations.getValue(it) > maxOf(startup, 1.seconds) }
-    return if (slow.isEmpty() || fast.isEmpty()) ALL_TESTS else listOf(slow.toSet(), fast.toSet())
+internal fun splitTests(duration: Duration, classDurations: Map<String, Duration>, mutants: Int): List<Set<String>> {
+    val startup = duration - classDurations.values.sum()
+    val (slow, fast) = classDurations.entries.partition { it.value > maxOf(startup, 1.seconds) }
+    // The parts need a baseline of their own
+    val savesTime = slow.map { it.value }.sum() * mutants > duration
+    return if (fast.isEmpty() || !savesTime) ALL_TESTS else listOf(slow, fast).map { part -> part.map { it.key }.toSet() }
 }
+
+private fun Collection<Duration>.sum(): Duration = fold(Duration.ZERO, Duration::plus)
 
 internal class MutationRunner(
     private val target: String,
@@ -81,9 +85,10 @@ internal class MutationRunner(
             if (error !is IOException && error !is IllegalArgumentException) throw error
             false
         }
-        fun runBaseline(excludedTests: List<Set<String>>): Pair<List<TestRun>, BaselineResult> {
+        fun runBaseline(excludedTests: List<Set<String>>, logs: String = "."): Pair<List<TestRun>, BaselineResult> {
+            val limit = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
             val runs = inParallel { _, worker ->
-                worker.runTests(listOf(BASELINE_ID), fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS, excludedTests).getValue(BASELINE_ID)
+                worker.runTests(listOf(BASELINE_ID), limit, excludedTests, logs).getValue(BASELINE_ID)
             }
             val ids = sites.mapTo(mutableSetOf()) { it.id }
             val unchanged = sitesUnchanged()
@@ -96,15 +101,15 @@ internal class MutationRunner(
             val verdict = MutationVerdict.Error("baseline did not pass")
             return TargetResult.ManifestLoaded(baseline, sites.map { MutantResult(it, verdict) }, manifest.skippedSources)
         }
-        val split = allTestRuns.first().let { splitTests(it.duration, it.classDurations) }
-        val (splitRuns, splitBaseline) = if (split == ALL_TESTS) allTestRuns to baseline else runBaseline(split)
+        val covered = sites.map { it.id }.filter { it in baseline.hits }
+        val split = allTestRuns.first().let { splitTests(it.duration, it.classDurations, covered.size / workerCount) }
+        val (splitRuns, splitBaseline) = if (split == ALL_TESTS) allTestRuns to baseline else runBaseline(split, "split")
         // Tests can depend on each other or ignore the filter
         val canSplit = splitBaseline is BaselineResult.Passed && splitBaseline.tests == baseline.tests
         val excludedTests = if (canSplit) split else ALL_TESTS
         val baselineRuns = if (canSplit) splitRuns else allTestRuns
 
         val timeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineRuns.maxOf { it.duration })
-        val covered = sites.map { it.id }.filter { it in baseline.hits }
         val mutantRuns = inParallel { index, worker ->
             worker.runTests(covered.filterIndexed { position, _ -> position % workerCount == index }, timeout, excludedTests)
         }.flatMap { it.entries }.associate { it.toPair() }

@@ -21,11 +21,13 @@ internal class TestWorker(
         ids: List<Int>,
         limitSeconds: Int,
         excludedTests: List<Set<String>>,
+        logDirectory: String = ".",
         completed: Map<Int, TestRun> = emptyMap(),
     ): Map<Int, TestRun> {
         if (ids.isEmpty()) return completed
         // The daemon of a stopped build can still write to its own directory
         val files = TestBuildFiles(runs.resolve("${ids.first()}"))
+        val logs = logs.resolve(logDirectory).normalize()
         val log = logs.resolve("build-${ids.first()}.log")
         val failure = runBuild(files, TestRequest(ids, limitSeconds, excludedTests, logs.absolutePath), log)
         val (finished, unfinished) = ids.partition { files.run(it).outcome() != null }
@@ -40,8 +42,9 @@ internal class TestWorker(
             }
             TestRun(execution, Duration.ZERO, emptyMap())
         }
-        val finishedRuns = finished.associateWith { readRun(it, files.run(it), limitSeconds) }
-        return runTests(unfinished - stopped.toSet(), limitSeconds, excludedTests, completed + finishedRuns + stoppedRuns)
+        val finishedRuns = finished.associateWith { readRun(it, files.run(it), limitSeconds, logs.resolve("$it.log")) }
+        val rest = unfinished - stopped.toSet()
+        return runTests(rest, limitSeconds, excludedTests, logDirectory, completed + finishedRuns + stoppedRuns)
     }
 
     /** Returns why the build ended before it finished every run, or null if it got stuck and was stopped. */
@@ -63,8 +66,8 @@ internal class TestWorker(
         error.reportMessage()
     }
 
-    private fun readRun(id: Int, run: TestRunFiles, limitSeconds: Int): TestRun {
-        val log = logs.resolve("$id.log").reportPath()
+    private fun readRun(id: Int, run: TestRunFiles, limitSeconds: Int, logFile: File): TestRun {
+        val log = logFile.reportPath()
         val outcome = checkNotNull(run.outcome())
         val duration = outcome.millis.milliseconds
         val hits = run.reachedMutants()

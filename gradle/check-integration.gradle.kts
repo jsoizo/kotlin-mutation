@@ -71,6 +71,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "repeated-junit4" to verdicts,
                 "workers" to verdicts,
+                "slow-tests" to verdicts,
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
             )
         } else {
@@ -155,13 +156,20 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
             }
-            if (scenario == "workers") {
-                val testClasses = mutants.filter { it["status"] != "NO_COVERAGE" }.mapIndexed { worker, mutant ->
-                    output.resolve("work/mutation/runs/jvm/$worker/${mutant["id"]}/${mutant["id"]}/results").walk()
-                        .filter { it.extension == "xml" }.map { it.name }.toSet()
+            if (scenario in setOf("workers", "slow-tests")) {
+                val covered = mutants.filter { it["status"] != "NO_COVERAGE" }.map { it["id"] }
+                val runs = output.resolve("work/mutation/runs/jvm")
+                val directories = if (scenario == "workers") {
+                    covered.mapIndexed { worker, id -> runs.resolve("$worker/$id/$id") }
+                } else {
+                    covered.map { runs.resolve("0/${covered.first()}/$it") }
+                }
+                val testClasses = directories.map { directory ->
+                    directory.resolve("results").walk().filter { it.extension == "xml" }.map { it.name }.toSet()
                 }
                 val fast = setOf("TEST-integration.LimitsTest.xml")
-                val expectedClasses = listOf(fast, fast + "TEST-integration.SlowLimitsTest.xml")
+                val all = fast + "TEST-integration.SlowLimitsTest.xml"
+                val expectedClasses = listOf(if (scenario == "workers") all else fast, all)
                 requireOutcome(testClasses == expectedClasses) { "$scenario expected test classes $expectedClasses, got $testClasses." }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0

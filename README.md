@@ -92,9 +92,9 @@ If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `
 
 ### Time limits
 
-For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation. All mutations of a target are tested in one Gradle build, which repeats the test task, including its `doFirst` and `doLast` actions. Tasks that the test task depends on run once per build, not once per mutation.
+For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation. One Gradle build tests many mutations by repeating the test task, including its `doFirst` and `doLast` actions. Tasks that the test task depends on run once per build, not once per mutation.
 
-A test class that takes longer than starting the tests again runs only if the other classes pass. The plugin does this only if the tests also pass that way without a mutation.
+A test class that takes longer than starting the tests again runs only if the other classes pass. The test task then runs twice for a mutation that the fast classes do not detect. The plugin does this only if it is likely to save time and the tests also pass that way without a mutation.
 
 | Step | Default time limit |
 | --- | --- |
@@ -108,7 +108,9 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 To test several mutations at the same time, pass `-Pmutation.workers=<number>` (for example, `-Pmutation.workers=4`). The default is 1. Each worker is a separate Gradle build with its own daemon and test processes, so the workers need more memory.
 
-Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
+Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port or write to the same file, which includes the output of a coverage agent. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
+
+If the project has a `buildSrc` directory or included builds, `testMutant` prints a warning and uses 1 worker, because the workers would compile these builds into the same directories at the same time.
 
 ### JSON report
 

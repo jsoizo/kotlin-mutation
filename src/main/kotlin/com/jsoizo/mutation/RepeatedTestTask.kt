@@ -57,13 +57,16 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
         val listener = StandardOutputListener { log?.append(it) }
         task.logging.addStandardOutputListener(listener)
         task.logging.addStandardErrorListener(listener)
-        val excludedByProject = task.filter.excludePatterns.toSet()
         // If the task can run only once, the runner starts a new build for the other mutants
         val (ids, excludedTests) =
             if (state == null) request.ids.take(1) to listOf(emptySet()) else request.ids to request.excludedTests
-        val parts = excludedTests.map { excludedByProject + it }
+        // The results of a Kotlin/Native test start with the name of the task
+        val excludedParts = excludedTests.map { classes -> classes.map { it.removePrefix("${task.name}.") } }
         task.actions = listOf(
             Action<Task> {
+                // Build scripts can still add patterns before the task starts
+                val excludedByProject = task.filter.excludePatterns.toSet()
+                val parts = excludedParts.map { excludedByProject + it }
                 ids.forEach { run(it, parts) }
             },
         )
