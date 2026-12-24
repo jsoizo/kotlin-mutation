@@ -78,7 +78,7 @@ tasks.register<Exec>("testMutant") {
     dependsOn("publishAllPublicationsToSampleRepository")
     commandLine(gradle.gradleHomeDir!!.resolve("bin/gradle"), "-p", "sample", "testMutant")
     if (gradle.startParameter.isOffline) args("--offline")
-    listOf("mutation.targets", "mutation.timeoutSeconds", "sample.kotlinVersion").forEach { key ->
+    listOf("mutation.targets", "mutation.timeoutSeconds", "mutation.workers", "sample.kotlinVersion").forEach { key ->
         providers.gradleProperty(key).orNull?.let { args("-P$key=$it") }
     }
 }

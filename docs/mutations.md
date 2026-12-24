@@ -305,7 +305,9 @@ Some operators skip code that another operator already changes. The sections for
 
 For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets use the Gradle command line.
 
-With `-Pmutation.workers=<number>`, several builds run at the same time. If some test classes are slow, each mutant runs with the other classes first, and the slow ones run in a second build only if all of them pass. Before that, the baseline runs once more to check that the tests pass in this order.
+With `-Pmutation.workers=<number>`, several builds run at the same time.
+
+If some test classes are slow, each mutant runs with the other classes first, and the slow ones run in a second build only if all of them pass. Before that, the baseline runs once more to check that the tests pass in this order.
 
 The tests need no changes. Only the tests of the same module and target are used.
 

@@ -100,15 +100,15 @@ A test class that takes longer than starting another test run is skipped at firs
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
 | Baseline | 180 seconds |
-| Each mutation | 3 × baseline duration + 10 seconds |
+| Each run for a mutation | 3 × the duration of the same run without mutations + 10 seconds |
 
-To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit.
+To set a fixed limit for each of these test runs, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit. If the limit ends before a run reaches the mutation, for example because Gradle had to start a new daemon, the plugin repeats the run once with at least the limit of the baseline.
 
 ### Use more CPU cores
 
 To test several mutations at the same time, pass `-Pmutation.workers=<number>` (for example, `-Pmutation.workers=4`). The default is 1. Each worker runs its own Gradle builds with a separate daemon and separate test processes, so the workers need more memory.
 
-Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port or write to the same file, which includes the output of a coverage agent. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
+Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port or write to the same file, which includes the output of a coverage agent. The same applies to every task that the test task depends on and that Gradle runs again when nothing has changed. Do not edit the sources while `testMutant` runs. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
 
 If the project has a `buildSrc` directory or included builds, `testMutant` prints a warning and uses 1 worker, because the workers would compile these builds into the same directories at the same time.
 

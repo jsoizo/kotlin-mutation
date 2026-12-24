@@ -54,6 +54,7 @@ internal class MutationRunner(
 
     fun run(): TargetResult {
         Files.deleteIfExists(manifestFile)
+        logDirectory.deleteRecursively()
         val log = logDirectory.resolve("build.log")
         prepare(log)?.let { cause ->
             return TargetResult.ManifestUnavailable(
@@ -80,9 +81,10 @@ internal class MutationRunner(
         }
 
         val ids = sites.mapTo(mutableSetOf()) { it.id }
+        val workers = workers.take(maxOf(1, sites.size))
         fun runBaseline(parts: List<TestPart>, logName: String): Pair<List<List<TestRun>>, BaselineResult> {
             // The workers run at the same time, so tests that disturb each other fail before they decide a verdict
-            val runs = inParallel { index, worker ->
+            val runs = inParallel(workers) { index, worker ->
                 worker.run(BASELINE_ID, parts, if (index == 0) logName else "$logName-worker-$index")
             }
             val unchanged = sitesUnchanged()
@@ -96,7 +98,8 @@ internal class MutationRunner(
             return TargetResult.ManifestLoaded(baseline, sites.map { MutantResult(it, verdict) }, manifest.skippedSources)
         }
         val covered = sites.map { it.id }.filter { it in baseline.hits }
-        val (_, duration, classDurations) = allTestRuns.first().single()
+        // Only one worker can reuse the Gradle daemon of the preparation build
+        val (_, duration, classDurations) = allTestRuns.map { it.single() }.minBy { it.duration }
         val slowTests = slowTestClasses(duration, classDurations, covered.size / workers.size)
         val slowTestsLast = listOf(slowTests, classDurations.keys - slowTests)
         val splitRuns = if (slowTests.isEmpty()) {
@@ -111,10 +114,18 @@ internal class MutationRunner(
             TestPart(excluded, fixedTimeoutSeconds ?: mutantTimeoutSeconds(slowest))
         }
 
+        fun runMutant(worker: TestWorker, id: Int): List<TestRun> {
+            val runs = worker.run(id, parts)
+            val last = runs.last().execution
+            if (last !is TestExecution.Timeout || id in last.hits) return runs
+            // When memory is low, Gradle stops idle daemons, and starting a new one can use up the time limit
+            return worker.run(id, parts.map { it.copy(timeoutSeconds = maxOf(it.timeoutSeconds, baselineTimeout)) })
+        }
+
         val queue = ConcurrentLinkedQueue(covered)
-        val verdicts = inParallel { _, worker ->
+        val verdicts = inParallel(workers) { _, worker ->
             generateSequence { queue.poll() }.associateWith { id ->
-                evaluateMutant(combine(worker.run(id, parts)), baseline, id, sitesUnchanged(), parts.first().excludedTests)
+                evaluateMutant(combine(runMutant(worker, id)), baseline, id, sitesUnchanged(), parts.first().excludedTests)
             }
         }.fold(emptyMap<Int, MutationVerdict>()) { all, part -> all + part }
         val outcomes = sites.map { MutantResult(it, verdicts[it.id] ?: MutationVerdict.NoCoverage) }
@@ -138,7 +149,7 @@ internal class MutationRunner(
         error.reportMessage()
     }
 
-    private fun <T> inParallel(block: (index: Int, worker: TestWorker) -> T): List<T> {
+    private fun <T> inParallel(workers: List<TestWorker>, block: (index: Int, worker: TestWorker) -> T): List<T> {
         val executor = Executors.newFixedThreadPool(workers.size)
         try {
             val completion = ExecutorCompletionService<T>(executor)

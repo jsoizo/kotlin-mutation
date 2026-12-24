@@ -83,7 +83,6 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
 
         fun verifyScenario(scenario: String, expectedStatuses: List<String>) {
             Files.deleteIfExists(reportFile.toPath())
-            output.resolve("jvm").deleteRecursively()
             val postTestRun = if (scenario == "post-test-failure") {
                 Files.deleteIfExists(output.resolve("post-test-baseline").toPath())
                 UUID.randomUUID().toString()
