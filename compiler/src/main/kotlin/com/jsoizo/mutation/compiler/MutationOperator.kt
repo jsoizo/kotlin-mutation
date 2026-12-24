@@ -64,6 +64,7 @@ internal class MutationContext(
     val builtIns: IrBuiltIns,
     private val parents: Map<IrElement, IrElement>,
     val functionsNamed: (CallableId) -> Collection<IrSimpleFunctionSymbol>,
+    val skipsRequiredCode: Boolean,
 ) {
     val typeSystem = IrTypeSystemContextImpl(builtIns)
     private val qualifiedStarts by lazy { source.qualifiedNameStarts() }

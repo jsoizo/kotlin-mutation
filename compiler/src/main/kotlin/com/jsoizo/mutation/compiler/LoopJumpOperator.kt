@@ -95,6 +95,7 @@ private fun MutationContext.ancestorsOf(element: IrElement): Sequence<IrElement>
 /** Whether [code] reads a variable that only [skipped] initializes, or has a smart cast that can come from [skipped]. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun MutationContext.isRequiredBy(jump: IrBreakContinue, code: List<IrElement>, skipped: IrElement): Boolean {
+    if (!skipsRequiredCode) return false
     val skippedElements = skipped.descendants()
     val declaredLater = skippedElements.filterIsInstance<IrVariable>().filter { it.startOffset > jump.startOffset }.map { it.symbol }
     val assigned = skippedElements.filterIsInstance<IrSetValue>().map { it.symbol }

@@ -303,6 +303,7 @@ Some checks let later code use a value as non-null or as a more specific type. C
 - The rule also covers the code after the `if` when the skipped branch leaves the function or the loop, or assigns the variable. It also covers that code when the branch that runs instead contains a `break`.
 - Checks made through a contract, such as `s.isNullOrEmpty()`, or stored in a `val` are recognized as well.
 - A call without a contract, such as `list.contains(s)`, does not count as a check of `s`.
+- The rule does not cover a use of `s` that accepts `null`: in a string template after its first part, such as `"name: $s"`, as an argument for a nullable Kotlin parameter, such as `s.isNullOrEmpty()`, or in `return s` from a function with a nullable return type. Other uses that accept `null`, such as `val t: String? = s`, still count as relying on the check.
 - `call-removal` does not apply this rule. It can remove `require(s != null)`, and a later use of `s` then fails. On Native, that can crash the test process.
 
 ## Several operators on the same code

@@ -139,6 +139,7 @@ internal fun testPlugin(directory: File, registrar: KClass<out TestOperatorsRegi
 
 abstract class TestOperatorsRegistrar internal constructor(
     private val operators: List<MutationOperator>,
+    private val skipsRequiredCode: Boolean = true,
 ) : CompilerPluginRegistrar() {
     override val pluginId = MutationCompilerPluginRegistrar().pluginId
     override val supportsK2 = true
@@ -148,7 +149,8 @@ abstract class TestOperatorsRegistrar internal constructor(
             configuration.getNotNull(manifestPath),
             configuration.getNotNull(sourceRootPath),
             configuration.get(toolsRootPath),
-            operators,
+            configuration.get(operatorIds)?.let { ids -> operators.filter { it.id in ids } } ?: operators,
+            skipsRequiredCode,
         )
         IrGenerationExtension.registerExtension(extension)
     }

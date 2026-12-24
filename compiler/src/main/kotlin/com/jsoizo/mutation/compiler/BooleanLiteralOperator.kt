@@ -74,10 +74,12 @@ private fun MutationContext.isConditionOfExhaustiveWhen(element: IrElement): Boo
 /** The check can also be written as `x?.isNotEmpty() ?: false` or `x.isNullOrEmpty() == false`. */
 private fun MutationContext.isPartOfRequiredCheck(literal: IrConst, value: Boolean): Boolean {
     val comparison = parentOf(literal) as? IrCall
-    if (comparison?.origin == IrStatementOrigin.EQEQ) {
+    if (comparison?.origin == IrStatementOrigin.EQEQ || comparison?.origin == IrStatementOrigin.EXCLEQ) {
         val operand = comparison.arguments.first { it !== literal } ?: return false
         // `a == true` and `a == false` both show that a nullable `a` is not null
-        return !operand.type.isNullable() && listOf(true, false).any { breaksSmartCast(comparison, it) }
+        return listOf(true, false).any {
+            if (operand.type.isNullable()) breaksPossibleSmartCast(comparison, it) else breaksSmartCast(comparison, it)
+        }
     }
     val elvis = parentOf(literal)?.let(::parentOf)?.let(::parentOf) as? IrBlock
     return elvis?.origin == IrStatementOrigin.ELVIS && breaksSmartCast(elvis, !value)

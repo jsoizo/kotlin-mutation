@@ -1,0 +1,68 @@
+8:28 ConditionalExpression  x == null → true  [not compared: the replacement does not compile]
+9:33 ConditionalExpression  x != null → false  [not compared: the replacement does not compile]
+10:30 ConditionalExpression  x == null → true
+11:28 ConditionalExpression  x is String → false  [not compared: the replacement does not compile]
+12:31 ConditionalExpression  x !is String → true  [not compared: the replacement does not compile]
+13:38 ConditionalExpression  x?.length == 3 → false  [not compared: the replacement does not compile]
+14:28 ConditionalExpression  (x as? String) != null → false  [not compared: the replacement does not compile]
+15:62 ConditionalExpression  ok → false  [not compared: the replacement does not compile]
+16:46 ConditionalExpression  x == null → false  [no effect: prints the same as the original]
+16:46 ConditionalExpression  x == null → true
+16:57 EqualityOperator  y == null → y != null
+16:72 EqualityOperator  x == y → x != y
+17:26 ConditionalExpression  q.v != null → false  [not compared: the replacement does not compile]
+20:77 LoopJump  continue → break
+22:46 ConditionalExpression  a → false
+22:46 ConditionalExpression  a → true
+23:31 ConditionalExpression  x == null → false
+23:56 ConditionalExpression  x is String → false  [not compared: the replacement does not compile]
+24:110 ConditionalExpression  x != null → false  [not compared: the replacement does not compile]
+24:121 LoopJump  break → continue  [not compared: the replacement does not compile]
+26:50 ConditionalExpression  "a" → false  [not compared: the replacement does not compile]
+27:37 ConditionalExpression  null → false
+27:48 ConditionalExpression  is String → false  [not compared: the replacement does not compile]
+27:71 ConditionalExpression  is Int → false  [not compared: the replacement does not compile]
+29:34 ConditionalExpression  is String if x.length > 1 → false  [not compared: the replacement does not compile]
+32:23 LogicalOperator  x != null && x.length > 0 → x != null
+33:22 LogicalOperator  x == null || x.length > 0 → x == null
+34:29 LogicalOperator  x != null && x == "k" → x != null
+34:29 LogicalOperator  x != null && x == "k" → x == "k"  [no effect: prints the same as the original]
+35:22 LogicalOperator  x != null && x is String → x is String  [no effect: prints the same as the original]
+35:22 LogicalOperator  x != null && x is String && x.length > 0 → x != null && x is String
+36:37 LogicalOperator  !(x == null || a) && x.length > 0 → !(x == null || a)
+36:39 LogicalOperator  x == null || a → x == null
+39:60 ConditionalExpression  n < 3 → false
+40:55 BooleanLiteral  false → true
+41:29 ConditionalExpression  p.q.n == null → true  [not compared: the replacement does not compile]
+41:44 BooleanLiteral  false → true
+42:57 BooleanLiteral  false → true
+44:35 ConditionalExpression  x.isNullOrEmpty() → true  [not compared: the replacement does not compile]
+45:34 ConditionalExpression  x?.isNotEmpty() ?: false → false  [not compared: the replacement does not compile]
+46:33 ConditionalExpression  x?.isEmpty() ?: true → true  [not compared: the replacement does not compile]
+47:31 ConditionalExpression  x.isNullOrEmpty() == false → false  [not compared: the replacement does not compile]
+48:26 ConditionalExpression  x is String == true → false  [not compared: the replacement does not compile]
+49:29 ConditionalExpression  x is String != true → true  [not compared: the replacement does not compile]
+50:34 ConditionalExpression  x?.isEmpty() == true → false  [not compared: the replacement does not compile]
+50:50 BooleanLiteral  true → false
+52:151 EqualityOperator  this is String → this !is String
+53:31 ConditionalExpression  x.isText() → false  [not compared: the replacement does not compile]
+54:155 ConditionalExpression  x == null → false
+54:155 ConditionalExpression  x == null → true
+55:39 ConditionalExpression  nullIfNull(x) == null → true  [not compared: the replacement does not compile]
+57:33 ConditionalExpression  holds(x != null) → false  [not compared: the replacement does not compile]
+58:156 EqualityOperator  x != null → x == null
+59:47 ConditionalExpression  c?.ok(x) != true → true  [not compared: the replacement does not compile]
+63:43 ConditionalExpression  x is String → false  [not compared: the replacement does not compile]
+65:44 ConditionalExpression  x == null → false
+67:38 ConditionalExpression  x.isText() → false  [not compared: the replacement does not compile]
+69:54 ConditionalExpression  x.isNullOrEmpty() == y.isNullOrEmpty() → false
+71:44 ConditionalExpression  x == null → false
+71:62 BooleanLiteral  false → true
+72:43 ConditionalExpression  x == null → false
+83:42 ConditionalExpression  nullIfNull(x)?.length != null → false  [not compared: the replacement does not compile]
+84:44 ConditionalExpression  x!! == "a" → false  [not compared: the replacement does not compile]
+85:45 ConditionalExpression  x == null → true
+93:24 BooleanLiteral  true → false
+93:30 BooleanLiteral  false → true
+106:66 EqualityOperator  c == null → c != null
+110:13 ConditionalExpression  x != null → false  [not compared: the replacement does not compile]
