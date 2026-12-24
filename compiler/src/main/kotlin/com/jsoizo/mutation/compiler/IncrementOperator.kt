@@ -8,21 +8,21 @@ import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 
 private val prefixChanges = listOf(
-    ArithmeticChange(IrStatementOrigin.PREFIX_INCR, "++", "--", "dec"),
-    ArithmeticChange(IrStatementOrigin.PREFIX_DECR, "--", "++", "inc"),
+    ArithmeticChange(IrStatementOrigin.PREFIX_INCR, "++", "inc", "--", "dec"),
+    ArithmeticChange(IrStatementOrigin.PREFIX_DECR, "--", "dec", "++", "inc"),
 )
 
 private val postfixChanges = listOf(
-    ArithmeticChange(IrStatementOrigin.POSTFIX_INCR, "++", "--", "dec"),
-    ArithmeticChange(IrStatementOrigin.POSTFIX_DECR, "--", "++", "inc"),
+    ArithmeticChange(IrStatementOrigin.POSTFIX_INCR, "++", "inc", "--", "dec"),
+    ArithmeticChange(IrStatementOrigin.POSTFIX_DECR, "--", "dec", "++", "inc"),
 )
 
 private val assignmentChanges = listOf(
-    ArithmeticChange(IrStatementOrigin.PLUSEQ, "+=", "-=", "minus"),
-    ArithmeticChange(IrStatementOrigin.MINUSEQ, "-=", "+=", "plus"),
-    ArithmeticChange(IrStatementOrigin.MULTEQ, "*=", "/=", "div"),
-    ArithmeticChange(IrStatementOrigin.DIVEQ, "/=", "*=", "times"),
-    ArithmeticChange(IrStatementOrigin.PERCEQ, "%=", "*=", "times"),
+    ArithmeticChange(IrStatementOrigin.PLUSEQ, "+=", "plus", "-=", "minus"),
+    ArithmeticChange(IrStatementOrigin.MINUSEQ, "-=", "minus", "+=", "plus"),
+    ArithmeticChange(IrStatementOrigin.MULTEQ, "*=", "times", "/=", "div"),
+    ArithmeticChange(IrStatementOrigin.DIVEQ, "/=", "div", "*=", "times"),
+    ArithmeticChange(IrStatementOrigin.PERCEQ, "%=", "rem", "*=", "times"),
 )
 
 internal val incrementOperator = MutationOperator(
@@ -37,8 +37,8 @@ private fun MutationContext.incrementMutant(call: IrCall): Mutant? {
         changes: List<ArithmeticChange>,
         searchedRange: (whole: SourceRange) -> SourceRange,
     ): Mutant? {
-        val change = changes.firstOrNull { it.origin == call.origin } ?: return null
-        val changedFunction = numericFunction(call.symbol, change.changedFunction) ?: return null
+        val change = changes.changeOf(call) ?: return null
+        val changedFunction = counterpartOf(call, change.changedFunction) ?: return null
         val assignment = assignmentAround(call)
         // The range of the operation in `i++` covers only `++`, but an element around it covers all of `i++`
         val ranges = assignment.mapNotNull(::rangeOf).ifEmpty { return null }
