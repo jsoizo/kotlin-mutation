@@ -72,6 +72,9 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
+                "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
+                "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
+                "worker-settings" to verdicts,
             )
         } else {
             mapOf(requested to probes.getValue(requested))
@@ -104,6 +107,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     )
                     if (offline) args("--offline")
                     if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
+                    if (scenario == "worker-settings") args("--info", "-Dorg.gradle.daemon=false")
                     postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
                     environment("MUTATION_FIXTURE_VALUE", "environment value")
@@ -159,6 +163,15 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     else -> listOf("integration.LimitsTest.checksBoundary()[jvm]")
                 }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
+            }
+            val expectedLog = when (scenario) {
+                "daemon-crash" -> listOf("Gradle build daemon disappeared unexpectedly")
+                "worker-settings" -> listOf("Daemon will be stopped at the end of the build", "Task ':shared:jvmTest' is not up-to-date")
+                else -> emptyList()
+            }
+            if (expectedLog.isNotEmpty()) {
+                val workerLog = output.resolve(mutants.single { it["original"] == expressions.first() }["log"] as String).readText()
+                requireOutcome(expectedLog.all { it in workerLog }) { "$scenario expected $expectedLog in the worker log, got:\n$workerLog" }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
             requireOutcome(result.exitValue == expectedExit) {

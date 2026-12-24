@@ -40,6 +40,11 @@ tasks.named<Test>("jvmTest") {
                 check(baselineCompleted.createNewFile()) { "Fixture post-test action failed ($postTestRun)" }
             }
         }
+        "endless-output" -> testLogging.showStandardStreams = true
+        "daemon-crash" -> {
+            val activeId = providers.gradleProperty("mutation.activeId")
+            doFirst { if (activeId.get() == "1") Runtime.getRuntime().halt(1) }
+        }
         "cross-target" -> dependsOn("compileKotlinMacosArm64")
     }
 }
