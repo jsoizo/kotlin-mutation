@@ -13,24 +13,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 
 private const val BASELINE_ID = 0
 private const val BASELINE_TIMEOUT_SECONDS = 180
 
 internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
-
-/** Returns the test classes to run last, because most mutants already fail in the other ones. */
-internal fun slowTestClasses(duration: Duration, classDurations: Map<String, Duration>, mutantsPerWorker: Int): Set<String> {
-    val startup = duration - classDurations.values.sum()
-    val slow = classDurations.filterValues { it > maxOf(startup, 1.seconds) }
-    // The two parts need a baseline of their own
-    val savesTime = slow.values.sum() * mutantsPerWorker > duration
-    return if (slow.size < classDurations.size && savesTime) slow.keys else emptySet()
-}
-
-private fun Collection<Duration>.sum(): Duration = fold(Duration.ZERO, Duration::plus)
 
 internal class MutationRunner(
     target: String,
@@ -40,16 +28,16 @@ internal class MutationRunner(
     private val buildTaskPath: String,
     testTaskPath: String,
     private val fixedTimeoutSeconds: Int?,
-    workerCount: Int = 1,
+    workerCount: Int,
 ) {
     private val manifestFile = instrumentedBuild.resolve("mutation/$target.json").toPath()
     private val logDirectory = output.resolve(target)
 
-    // Gradle locks the project cache during a build
-    private val projectCaches = List(workerCount) { output.resolve(if (it == 0) "cache" else "cache-$it") }
-    private val workers = projectCaches.mapIndexed { index, cache ->
+    private val workers = List(workerCount) { index ->
+        // Gradle locks the project cache during a build
+        val projectCache = output.resolve(if (index == 0) "cache" else "cache-$index")
         val testRun = instrumentedBuild.resolve("mutation/test-runs/$target/$index")
-        TestWorker(gradleCommand(cache, testRun), testTaskPath, TestRunFiles(testRun), logDirectory, output)
+        TestWorker(gradleCommand(projectCache, testRun), testTaskPath, TestRunFiles(testRun), logDirectory, output)
     }
 
     fun run(): TargetResult {
@@ -81,45 +69,26 @@ internal class MutationRunner(
         }
 
         val ids = sites.mapTo(mutableSetOf()) { it.id }
-        val workers = workers.take(maxOf(1, sites.size))
-        fun runBaseline(parts: List<TestPart>, logName: String): Pair<List<List<TestRun>>, BaselineResult> {
-            // The workers run at the same time, so tests that disturb each other fail before they decide a verdict
-            val runs = inParallel(workers) { index, worker ->
-                worker.run(BASELINE_ID, parts, if (index == 0) logName else "$logName-worker-$index")
-            }
-            val unchanged = sitesUnchanged()
-            return runs to combineBaselines(runs.map { evaluateBaseline(combine(it), ids, unchanged) })
-        }
-
+        val neededWorkers = workers.take(maxOf(1, sites.size))
         val baselineTimeout = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
-        val baselineLimit = TimeLimit(baselineTimeout, baselineTimeout)
-        val (allTestRuns, baseline) = runBaseline(listOf(TestPart(emptySet(), baselineLimit)), "$BASELINE_ID")
+        // The workers run at the same time, so tests that disturb each other fail before they decide a verdict
+        val baselineRuns = inParallel(neededWorkers) { index, worker ->
+            val logName = if (index == 0) "$BASELINE_ID" else "$BASELINE_ID-worker-$index"
+            worker.run(BASELINE_ID, TimeLimit(baselineTimeout, baselineTimeout), logName)
+        }
+        val unchanged = sitesUnchanged()
+        val baseline = combineBaselines(baselineRuns.map { evaluateBaseline(it.value, ids, unchanged) })
         if (baseline !is BaselineResult.Passed) {
             val verdict = MutationVerdict.Error("baseline did not pass")
             return TargetResult.ManifestLoaded(baseline, sites.map { MutantResult(it, verdict) }, manifest.skippedSources)
         }
-        val covered = sites.map { it.id }.filter { it in baseline.hits }
-        // Only one worker can reuse the Gradle daemon of the preparation build
-        val (_, duration, classDurations) = allTestRuns.map { it.single() }.minBy { it.duration }
-        val slowTests = slowTestClasses(duration, classDurations, covered.size / workers.size)
-        val slowTestsLast = listOf(slowTests, classDurations.keys - slowTests)
-        val splitRuns = if (slowTests.isEmpty()) {
-            null
-        } else {
-            val (runs, splitBaseline) = runBaseline(slowTestsLast.map { TestPart(it, baselineLimit) }, "$BASELINE_ID-split")
-            // Tests can depend on each other or ignore the filter
-            runs.takeIf { splitBaseline is BaselineResult.Passed && splitBaseline.tests == baseline.tests }
-        }
-        val parts = (if (splitRuns == null) listOf(emptySet()) else slowTestsLast).mapIndexed { index, excluded ->
-            val slowest = (splitRuns ?: allTestRuns).maxOf { it[index].duration }
-            val timeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(slowest)
-            TestPart(excluded, TimeLimit(maxOf(baselineTimeout, timeout), timeout))
-        }
+        val timeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineRuns.maxOf { it.duration })
+        val limit = TimeLimit(maxOf(baselineTimeout, timeout), timeout)
 
-        val queue = ConcurrentLinkedQueue(covered)
-        val verdicts = inParallel(workers) { _, worker ->
+        val queue = ConcurrentLinkedQueue(ids.filter { it in baseline.hits })
+        val verdicts = inParallel(neededWorkers) { _, worker ->
             generateSequence { queue.poll() }.associateWith { id ->
-                evaluateMutant(combine(worker.run(id, parts)), baseline, id, sitesUnchanged(), parts.first().excludedTests)
+                evaluateMutant(worker.run(id, limit).value, baseline, id, sitesUnchanged())
             }
         }.fold(emptyMap<Int, MutationVerdict>()) { all, part -> all + part }
         val outcomes = sites.map { MutantResult(it, verdicts[it.id] ?: MutationVerdict.NoCoverage) }
@@ -132,13 +101,10 @@ internal class MutationRunner(
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
     private fun prepare(log: File): String? = try {
-        val exitCode = runGradle(workers.first().command, listOf(buildTaskPath), log, BASELINE_ID, null).exitCode
-        // The copies let the other workers reuse the compiled tests
-        projectCaches.drop(1).forEach { copy ->
-            copy.deleteRecursively()
-            projectCaches.first().copyRecursively(copy)
+        when (val run = runGradle(workers.first().command, listOf(buildTaskPath), log, BASELINE_ID, null)) {
+            is GradleRun.Completed -> if (run.exitCode == 0) null else "Gradle exited with ${run.exitCode}"
+            is GradleRun.TimedOut -> timeoutReason(run.seconds)
         }
-        if (exitCode == 0) null else "Gradle exited with $exitCode"
     } catch (error: IOException) {
         error.reportMessage()
     }
@@ -160,5 +126,3 @@ internal class MutationRunner(
         }
     }
 }
-
-private fun combine(runs: List<TestRun>): TestExecution = combineParts(runs.map { it.execution })

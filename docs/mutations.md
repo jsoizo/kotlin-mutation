@@ -328,11 +328,9 @@ Some operators skip code that another operator already changes. The sections for
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
 3. **Mutants:** for each reached mutant, run the whole test task again in a separate Gradle build with that mutant active.
 
-For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets, and all targets when `org.gradle.daemon=false`, use the Gradle command line. If a build does not stop within 10 seconds after a timeout, the plugin stops the Gradle daemon that runs it.
+For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers, but skips every other task that has output files. The first step already ran those that the tests depend on. Kotlin/Native targets, and all targets when `org.gradle.daemon=false`, use the Gradle command line. If a build does not stop within 10 seconds after a timeout, the plugin stops the Gradle daemon that runs it.
 
-With `-Pmutation.workers=<number>`, several builds run at the same time.
-
-If some test classes are slow, each mutant runs with the other classes first, and the slow ones run in a second build only if all of them pass. Before that, the baseline runs once more to check that the tests pass in this order.
+With `-Pmutation.workers=<number>`, several of these builds run at the same time and share the compiled code.
 
 The tests need no changes. Only the tests of the same module and target are used.
 

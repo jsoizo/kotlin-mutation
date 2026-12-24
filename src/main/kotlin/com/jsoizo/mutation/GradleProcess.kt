@@ -33,7 +33,14 @@ private val mutationEnvironment = setOf(ACTIVE_ID_ENV, HITS_ENV)
 // The hits directory may contain only mutation IDs
 internal fun daemonPidFile(hits: Path): Path = hits.resolveSibling("${hits.fileName}.pid")
 
-internal data class GradleRun(val exitCode: Int?, val hits: Set<Int>)
+internal sealed interface GradleRun {
+    val hits: Set<Int>
+
+    data class Completed(val exitCode: Int, override val hits: Set<Int>) : GradleRun
+
+    /** [hits] leaves out a mutant that was reached only while the run was being stopped. */
+    data class TimedOut(val seconds: Int, override val hits: Set<Int>) : GradleRun
+}
 
 /** Only a mutant that was reached can cause an endless run, and starting Gradle can take much longer than usual. */
 internal data class TimeLimit(val secondsToReachMutant: Int, val secondsAfterwards: Int)
@@ -48,9 +55,9 @@ internal fun runGradle(
     val hits = log.resolveSibling("hits-${UUID.randomUUID()}").toPath()
     try {
         Files.createDirectories(hits)
-        val deadline = limit?.let { Deadline(it, hits.resolve("$activeId")) }
+        val deadline = limit?.let { Deadline(it, hits, activeId) }
         val arguments = tasks + listOf("-P$ACTIVE_ID_PROPERTY=$activeId", "-P$HITS_PROPERTY=${hits.toAbsolutePath()}")
-        val exitCode = when (command) {
+        return when (command) {
             is GradleCommand.Cli -> {
                 val builder = ProcessBuilder(command.command + arguments).redirectErrorStream(true).redirectOutput(log)
                 builder.environment().keys.removeAll(mutationEnvironment)
@@ -58,31 +65,28 @@ internal fun runGradle(
             }
             is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, deadline)
         }
-        val reached = Files.newDirectoryStream(hits).use { paths ->
-            paths.map { it.fileName.toString().toInt() }.toSet()
-        }
-        // A stopping run can still reach the mutant
-        val tooLate = exitCode == null && deadline?.reached == null
-        return GradleRun(exitCode, if (tooLate) reached - activeId else reached)
     } finally {
         hits.toFile().deleteRecursively()
         Files.deleteIfExists(daemonPidFile(hits))
     }
 }
 
-private class Deadline(private val limit: TimeLimit, private val hit: Path) {
+private fun recordedHits(hits: Path): Set<Int> =
+    Files.newDirectoryStream(hits).use { paths -> paths.map { it.fileName.toString().toInt() }.toSet() }
+
+private class Deadline(private val limit: TimeLimit, private val hits: Path, private val activeId: Int) {
     private val start = TimeSource.Monotonic.markNow()
-    var reached: TimeSource.Monotonic.ValueTimeMark? = null
-        private set
 
     /** Calls [isFinished], which waits for the given time, until it returns `true` or the time is over. */
-    fun await(isFinished: (Duration) -> Boolean): Boolean {
+    fun await(isFinished: (Duration) -> Boolean): GradleRun.TimedOut? {
+        var reached: TimeSource.Monotonic.ValueTimeMark? = null
         while (!isFinished(100.milliseconds)) {
-            if (reached == null && Files.exists(hit)) reached = TimeSource.Monotonic.markNow()
-            val end = reached?.plus(limit.secondsAfterwards.seconds) ?: (start + limit.secondsToReachMutant.seconds)
-            if (end.hasPassedNow()) return false
+            val recorded = recordedHits(hits)
+            if (reached == null && activeId in recorded) reached = TimeSource.Monotonic.markNow()
+            val seconds = if (reached == null) limit.secondsToReachMutant else limit.secondsAfterwards
+            if ((reached ?: start).elapsedNow() > seconds.seconds) return GradleRun.TimedOut(seconds, recorded)
         }
-        return true
+        return null
     }
 }
 
@@ -92,7 +96,7 @@ private fun runToolingBuild(
     log: File,
     hits: Path,
     deadline: Deadline?,
-): Int? = log.outputStream().use { output ->
+): GradleRun = log.outputStream().use { output ->
     val connection = try {
         GradleConnector.newConnector().useInstallation(command.gradleHome).forProjectDirectory(command.rootDir).connect()
     } catch (error: GradleConnectionException) {
@@ -134,22 +138,22 @@ private fun runToolingBuild(
         started = true
 
         val failure = try {
-            if (deadline?.await { finished.isDoneWithin(it) } == false) {
+            deadline?.await { finished.isDoneWithin(it) }?.let { timedOut ->
                 cancelBuild()
-                return null
+                return timedOut
             }
             finished.get()
-        } catch (interrupted: InterruptedException) {
+        } catch (error: Exception) {
             try {
                 cancelBuild()
-            } catch (error: Exception) {
-                interrupted.addSuppressed(error)
+            } catch (cancellationError: Exception) {
+                error.addSuppressed(cancellationError)
             }
-            throw interrupted
+            throw error
         }
         when (failure) {
-            null -> 0
-            is BuildException -> 1
+            null -> GradleRun.Completed(0, recordedHits(hits))
+            is BuildException -> GradleRun.Completed(1, recordedHits(hits))
             else -> throw connectionFailure(failure, output)
         }
     } finally {
@@ -188,16 +192,13 @@ private fun CompletableFuture<*>.isDoneWithin(duration: Duration): Boolean = try
     false
 }
 
-private fun awaitExit(process: Process, hits: Path, deadline: Deadline?): Int? = try {
-    if (deadline?.await { process.waitFor(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) } == false) {
-        terminate(process, hits)
-        null
-    } else {
-        process.waitFor()
-    }
-} catch (interrupted: InterruptedException) {
+private fun awaitExit(process: Process, hits: Path, deadline: Deadline?): GradleRun = try {
+    val timedOut = deadline?.await { process.waitFor(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
+    if (timedOut != null) terminate(process, hits)
+    timedOut ?: GradleRun.Completed(process.waitFor(), recordedHits(hits))
+} catch (error: Exception) {
     terminate(process, hits)
-    throw interrupted
+    throw error
 }
 
 private fun terminate(process: Process, hits: Path) {

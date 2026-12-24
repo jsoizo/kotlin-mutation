@@ -13,11 +13,11 @@ class ResultEvaluationTest {
     fun observedTestFailuresTakePrecedenceOverTheTestRunFailure() {
         assertEquals(
             TestExecution.Failed(log, setOf(1), tests, KillCause.TestFailures(failedTests)),
-            evaluateCompletedTestRun(1, TestResults(tests, failedTests, emptyMap()), true, setOf(1), log),
+            evaluateCompletedTestRun(1, TestResults(tests, failedTests), true, setOf(1), log),
         )
         assertEquals(
             TestExecution.Error(log, "Gradle exited with 0, XML reported 1 failures"),
-            evaluateCompletedTestRun(0, TestResults(tests, failedTests, emptyMap()), false, setOf(1), log),
+            evaluateCompletedTestRun(0, TestResults(tests, failedTests), false, setOf(1), log),
         )
     }
 
@@ -75,22 +75,6 @@ class ResultEvaluationTest {
         assertEquals(
             MutationVerdict.Error("invalid test XML; mutation sites changed after the baseline", log),
             evaluateMutant(run, baseline, 1, sitesUnchanged = false),
-        )
-    }
-
-    @Test
-    fun combinesTheHitsAndTestsOfBothParts() {
-        val fast = TestCase("Fast", "test", skipped = false)
-        val slow = TestCase("Slow", "test", skipped = false)
-        val first = TestExecution.Passed("1.log", setOf(1), mapOf(fast to 1))
-
-        assertEquals(
-            TestExecution.Passed("1-slow.log", setOf(1), mapOf(fast to 1, slow to 2)),
-            combineParts(listOf(first, TestExecution.Passed("1-slow.log", emptySet(), mapOf(slow to 2)))),
-        )
-        assertEquals(
-            TestExecution.Timeout("1-slow.log", emptySet(), 4),
-            combineParts(listOf(first, TestExecution.Timeout("1-slow.log", emptySet(), 4))),
         )
     }
 }

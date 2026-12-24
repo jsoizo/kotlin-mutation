@@ -24,6 +24,21 @@ kotlin {
     }
 }
 
+if (scenario == "workers") {
+    val generateStamp = tasks.register("generateStamp") {
+        val directory = layout.buildDirectory.dir("generated/stamp")
+        outputs.dir(directory).withPropertyName("stamp")
+        outputs.upToDateWhen { false }
+        doLast { directory.get().file("Stamp.kt").asFile.writeText("internal const val STAMP = \"${System.nanoTime()}\"\n") }
+    }
+    kotlin.sourceSets.named("jvmMain") { kotlin.srcDir(generateStamp) }
+    val startService = tasks.register("startService") {
+        outputs.upToDateWhen { false }
+        doLast { logger.lifecycle("Started the service") }
+    }
+    tasks.named("jvmTest") { dependsOn(startService) }
+}
+
 tasks.named<Test>("jvmTest") {
     if (scenario == "junit4") useJUnit() else useJUnitPlatform()
     systemProperty("integration.scenario", scenario)

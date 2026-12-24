@@ -72,7 +72,6 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "workers" to verdicts,
-                "slow-tests" to verdicts,
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
@@ -167,15 +166,17 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
             }
-            if (scenario in setOf("workers", "slow-tests")) {
+            if (scenario == "workers") {
                 val logs = output.resolve("jvm").list().orEmpty().toSet() - "build.log"
-                val (killed, survived) = mutants.filter { it["status"] != "NO_COVERAGE" }.sortedBy { it["status"] as String }.map { it["id"] }
-                val expectedLogs = if (scenario == "workers") {
-                    setOf("0.log", "0-worker-1.log", "$killed.log", "$survived.log")
-                } else {
-                    setOf("0.log", "0-split.log", "0-split-slow.log", "$killed.log", "$survived.log", "$survived-slow.log")
-                }
+                val covered = mutants.filter { it["status"] != "NO_COVERAGE" }.map { "${it["id"]}.log" }
+                val expectedLogs = setOf("0.log", "0-worker-1.log") + covered
                 requireOutcome(logs == expectedLogs) { "$scenario expected the logs $expectedLogs, got $logs." }
+                val recompiled = logs.filter { name ->
+                    output.resolve("jvm/$name").readLines().any { it in setOf("> Task :shared:generateStamp", "> Task :shared:compileKotlinJvm") }
+                }
+                requireOutcome(recompiled.isEmpty()) { "$scenario compiled the shared code again in $recompiled." }
+                val withoutService = logs.filter { "Started the service" !in output.resolve("jvm/$it").readText() }
+                requireOutcome(withoutService.isEmpty()) { "$scenario did not start the service in $withoutService." }
             }
             val expectedLog = when (scenario) {
                 "daemon-crash" -> listOf("Gradle build daemon disappeared unexpectedly")

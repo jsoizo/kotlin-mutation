@@ -81,7 +81,7 @@ Each row in `report.html` represents one mutation, showing its location, source 
 
 | Status | Meaning |
 | --- | --- |
-| `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. Slow test classes are not run if a fast one already failed. |
+| `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. |
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
 | `NO_COVERAGE` | The baseline run never reached a state where the mutation could change the result. For example, replacing a condition with `false` has no coverage if the condition was never true, and `a ?: b` and `a?.b` have none if `a` was always `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
@@ -94,14 +94,14 @@ If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `
 
 For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation.
 
-A test class that takes longer than starting another test run is skipped at first and runs only if the other classes pass. A mutation that the other classes do not detect then needs two runs. The plugin does this only if it is likely to save time and the tests also pass that way without a mutation.
+The runs of the tests skip every other task that has output files. The first build already made the files that the tests need, so your tests must not change them. Tasks that run after the tests to write a report do not run at all. The plugin also turns off Kover in these runs.
 
 | Gradle run | Default time limit |
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
 | Baseline | 180 seconds |
-| Each run for a mutation, after it reached the mutation | 3 × the duration of the same run without mutations + 10 seconds |
-| Each run for a mutation, until it reaches the mutation | 180 seconds, or the limit above if that is longer |
+| Each mutation, after the tests reached it | 3 × baseline duration + 10 seconds |
+| Each mutation, until the tests reach it | 180 seconds, or the limit above if that is longer |
 
 To set a fixed limit for each of these test runs, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). A run for a mutation gets this limit twice: until it reaches the mutation, and again after that. If slow tests end in `TIMEOUT`, or in `ERROR` with the reason `Gradle exceeded …`, increase this limit.
 
@@ -109,7 +109,7 @@ To set a fixed limit for each of these test runs, pass `-Pmutation.timeoutSecond
 
 To test several mutations at the same time, pass `-Pmutation.workers=<number>` (for example, `-Pmutation.workers=2`). The default is 1. Each worker runs its own Gradle builds with a separate daemon and separate test processes, so the workers need more memory. More workers do not always help: on a 10-core MacBook, 4 workers were not faster than 2 for one library.
 
-Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port or write to the same file, which includes the output of a coverage agent. The plugin turns off Kover in these runs. The same applies to every task that the test task depends on and that Gradle runs again when nothing has changed. Do not edit the sources while `testMutant` runs. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
+Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port or write to the same file, which includes the output of a coverage agent. The same applies to tasks without output files that run before or after the tests, because every run includes them. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
 
 If the project has a `buildSrc` directory or included builds, `testMutant` prints a warning and uses 1 worker, because the workers would compile these builds into the same directories at the same time.
 

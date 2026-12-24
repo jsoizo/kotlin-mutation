@@ -58,11 +58,6 @@ internal fun configureWorker(project: Project) {
         task.reports.html.outputLocation.set(files.htmlReport)
         task.binaryResultsDirectory.set(files.binaryResults)
         task.ignoreFailures = false
-        if (files.excludedTests.exists()) {
-            files.excludedTests.readLines().filter { it.isNotEmpty() }
-                // The results of a Kotlin/Native test start with the name of the task
-                .forEach { task.filter.excludeTestsMatching(it.removePrefix("${task.name}.")) }
-        }
         val failureRecorder = TestRunFailureRecorder(files.failure)
         task.addTestListener(failureRecorder)
         val environment = mapOf(
@@ -73,10 +68,6 @@ internal fun configureWorker(project: Project) {
         when (task) {
             is Test -> {
                 task.environment(environment)
-                // Test JVMs wait up to 2 minutes for the lock of Kover's result file, for example if a stopped JVM left it behind
-                project.gradle.taskGraph.whenReady {
-                    task.jvmArgumentProviders.removeIf { it.javaClass.name.startsWith("kotlinx.kover.") }
-                }
                 // Unlike the environment, these survive a doFirst action that calls setEnvironment
                 task.jvmArgumentProviders.add(
                     CommandLineArgumentProvider { environment.map { (key, value) -> "-D$key=$value" } },
@@ -96,6 +87,14 @@ internal fun configureWorker(project: Project) {
             }
             else -> throw GradleException("Unsupported test task: ${task.path}")
         }
+    }
+    project.gradle.taskGraph.whenReady { graph ->
+        val testTask = project.tasks.getByName(mutationTarget.testTask)
+        if (!graph.hasTask(testTask)) return@whenReady
+        // The preparation build made these outputs, and builds that test other mutants use them at the same time
+        (graph.allTasks - testTask).filterNot { it.outputs.files.isEmpty }.forEach { it.enabled = false }
+        // Test JVMs wait up to 2 minutes for the lock of Kover's result file, for example if a stopped JVM left it behind
+        (testTask as? Test)?.jvmArgumentProviders?.removeIf { it.javaClass.name.startsWith("kotlinx.kover.") }
     }
     project.tasks.register(BUILD_TASK) { task ->
         // Mapping the provider instead would also depend on the test task itself
