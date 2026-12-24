@@ -23,7 +23,7 @@ An operator is a rule that finds expressions and creates mutants from them. The 
 | [`elvis`](#elvis) | `?:` | Always use the right side | `LogicalOperator` |
 | [`safe-call`](#safe-call) | `?.` | Always return `null` | `OptionalChaining` |
 | [`safe-cast`](#safe-cast) | `as?` | Always return `null` | `SafeCast` |
-| [`call-removal`](#call-removal) | Calls whose value is unused | Skip the call | `CallRemoval` |
+| [`call-removal`](#call-removal) | Calls whose value is unused, including `list += x` and `map[k] = v` | Skip the call | `CallRemoval` |
 | [`boolean-literal`](#boolean-literal) | `true`, `false` | Flip | `BooleanLiteral` |
 | [`arithmetic`](#arithmetic) | `+`, `-`, `*`, `/`, `%`, unary `-` | Use another operation | `ArithmeticOperator` |
 | [`increment`](#increment) | `++`, `--`, `+=`, `-=`, `*=`, `/=`, `%=` | Use another operation | `UpdateOperator`, or `AssignmentOperator` for `+=` and the like |
@@ -55,7 +55,7 @@ The following code is skipped:
 
 ## Operators
 
-The examples use these variables: `x` and `y` are `Int`, `n` is a `var` of type `Int`, `p` and `q` are `Boolean`, `s` is `String?`, `any` is `Any`, and `list` is `MutableList<Int>`.
+The examples use these variables: `x` and `y` are `Int`, `n` is a `var` of type `Int`, `p` and `q` are `Boolean`, `s` is `String?`, `any` is `Any`, `list` is `MutableList<Int>`, `map` is `Map<Int, Int>`, and `t` is a `var` of type `Duration`.
 
 Each table lists every mutant that the operator creates from the code. The mutants are the same with Kotlin 2.3, 2.4, and 2.5. "None" means that this operator creates no mutant. [Other operators](#several-operators-on-the-same-code) may still create some.
 
@@ -170,12 +170,16 @@ Skips a call whose value is unused. The receiver and the arguments are not evalu
 | Code | Mutants |
 | --- | --- |
 | `list.add(x)` | `Unit` |
+| `list += x` | `Unit` |
+| `list[0] = x` | `Unit` |
 | `require(x > 0)` | `Unit` |
 | `list.forEach { println(it) }` | `list.forEach { println(it) }`: `Unit`; `println(it)`: `Unit` |
 | `val r = list.add(x)` | None |
+| `n = x` | None |
+| `list[0] += x` | None |
 | `error("x")` | None |
 
-The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of function values. It creates no mutant if:
+The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of function values. It also handles `a[k] = v`, which calls `set`, and `a += b`, `a -= b`, `a *= b`, `a /= b`, and `a %= b` where they call a function such as `plusAssign`. It creates no mutant if:
 
 - the value is used or returned. This includes expression bodies such as `fun close() = connection.close()`
 - the call returns `Nothing`, such as `error("x")`
@@ -183,7 +187,9 @@ The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of f
 - the call initializes a variable declared outside it, such as `run { y = 1 }` for `val y: Int`
 - without the call, a function that must return a value could end without one
 - the call is a constructor call
-- the call returns a value class, such as `Result` or `UInt`, and is the last expression in a `try`, a `catch`, or a branch. A branch counts only if the `if` chain ends with `else`, or the `when` has an `else` or is exhaustive
+- the code assigns a variable or a property. This includes `a += b` where it means `a = a + b`, such as `n += x`, `list[0] += x`, or `+=` on a `var` with a read-only list; `increment` handles these
+- the code assigns an element of an array, such as `array[n++] = x` or `array.set(n++, x)`. Without `n++`, a loop could run forever. This applies to `Array`, `IntArray`, `UIntArray`, and the like
+- the call returns a value class, such as `Result` or `UInt`, and is the last expression in a `try`, a `catch`, or a branch. A branch counts only if the `if` chain ends with `else`, or the `when` has an `else` or is exhaustive. This does not apply to `a[k] = v`
 
 ### `boolean-literal`
 
@@ -214,9 +220,25 @@ Replaces the operation. Both operands are evaluated once, in the original order.
 | `x / y` | `x * y` |
 | `x % y` | `x * y` |
 | `-x` | `x` |
+| `t + t` | `t - t` |
+| `-t` | `t` |
+| `list + x` | `list - x` |
+| `t / t` | None |
+| `map + (x to y)` | None |
+| `"a" + x` | None |
 | `-1` | None |
 
-The sign of a literal is part of the literal, so it is not removed. The operator applies to `Byte`, `Short`, `Int`, `Long`, `Float`, and `Double`, in any combination that Kotlin allows.
+The operands can have any type, such as `UInt`, `Duration`, `List`, `BigDecimal`, or your own class. An operator is replaced only if a matching operator function exists:
+
+- It is declared in the same class as the original function, or inherited there. For an extension function outside a class, it is declared in the same package.
+- It takes the same parameters and returns the same type. The receiver of an extension function can also be a supertype: `+` on a `Collection` is replaced with `-` on an `Iterable`. If several functions match, the one with the most specific receiver is used.
+- The code can call it. For example, a `private` function of another class does not match.
+
+`t / t` has no mutant because it returns a `Double`, and no `*` on two durations does. There is also no mutant if the original function takes a lambda that is inlined.
+
+The function is chosen by the parameter types of the original function, not by the types of the operands. This matters only for your own operators whose overloads do not come in pairs. For example, if `-` has an overload with a more specific parameter type and `+` does not, the mutant can call another `-` than the replacement text would. The replacement text may also not compile, for example if the file imports only `lib.plus`.
+
+A unary `-` is removed if its operand has the type of the whole expression or a subtype. `Byte` and `Short`, whose negation is an `Int`, are converted to `Int`. The sign of a literal is part of the literal, so it is not removed.
 
 ### `increment`
 
@@ -232,8 +254,10 @@ Replaces the operation of an update or a compound assignment. The variable, prop
 | `n /= x` | `n *= x` |
 | `n %= x` | `n *= x` |
 | `list[0]++` | `list[0]--` |
+| `t += t` | `t -= t` |
+| `list += x` | None |
 
-The types are the same as for `arithmetic`. The index in `list[n++] += 1` is evaluated once.
+The rules for the types are the same as for `arithmetic`. The index in `list[n++] += 1` is evaluated once. This operator does not change an assignment that calls a function such as `plusAssign`, like `list += x` on a `MutableList`.
 
 ### `range`
 
@@ -291,6 +315,7 @@ Operators work independently, so one line can have several mutants:
 | `if (x < y) 1 else 2` | `x <= y`, `false`, `true` |
 | `if (p && x == y) list.add(x)` | `p && x == y`: `false`, `p`, `x == y`; `list.add(x)`: `Unit` |
 | `require(x > 0)` | `require(x > 0)`: `Unit`; `x > 0`: `x >= 0` |
+| `list[0] = x + y` | `list[0] = x + y`: `Unit`; `x + y`: `x - y` |
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 

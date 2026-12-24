@@ -30,7 +30,6 @@ import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
-import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
 import org.jetbrains.kotlin.ir.types.getClass
 import org.jetbrains.kotlin.ir.types.isBoolean
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
@@ -339,7 +338,7 @@ private fun MutationContext.isCast(expression: IrExpression, narrowing: Narrowin
         expression.argument.stableValue() != narrowing.value
     ) return false
     val onlyExcludesNull = expression.argument.type.makeNotNull()
-        .isSubtypeOf(expression.typeOperand.makeNotNull(), IrTypeSystemContextImpl(builtIns))
+        .isSubtypeOf(expression.typeOperand.makeNotNull(), typeSystem)
     if (!onlyExcludesNull) return true
     return narrowing.excludesNull && !(narrowing.type == null && isPassedAsNullable(expression))
 }

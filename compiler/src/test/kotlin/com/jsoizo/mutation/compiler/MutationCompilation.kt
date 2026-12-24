@@ -57,6 +57,7 @@ internal fun compile(
     operators: List<String> = emptyList(),
     sourceRoot: File = directory,
     extraSources: List<File> = emptyList(),
+    classpath: List<File> = emptyList(),
     plugin: File = File(System.getProperty("compilerPlugin")),
 ): CompiledProgram {
     val commonFile = sourceRoot.resolve("Common.kt").apply { writeText(common) }
@@ -71,7 +72,7 @@ internal fun compile(
     val log = ByteArrayOutputStream()
     val exitCode = K2JVMCompiler().exec(
         PrintStream(log),
-        "-no-stdlib", "-no-reflect", "-classpath", testedStdlib,
+        "-no-stdlib", "-no-reflect", "-classpath", (listOf(testedStdlib) + classpath).joinToString(File.pathSeparator),
         "-Xmulti-platform", "-Xfragments=common,jvm", "-Xfragment-refines=jvm:common",
         "-Xfragment-sources=" + sources.joinToString(",") { (fragment, file) -> "$fragment:${file.path}" },
         "-Xverify-ir=error", "-Xplugin=${plugin.path}",

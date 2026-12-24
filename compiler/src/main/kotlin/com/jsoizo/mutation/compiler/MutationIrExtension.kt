@@ -51,7 +51,14 @@ internal class MutationIrExtension(
 
         val mutantsByFile = files.map { (path, file) ->
             val candidates = file.mutationCandidateExpressions()
-            val context = MutationContext(file.normalizedSource(), builtIns, candidates.parents, skipsRequiredCode)
+            val context = MutationContext(
+                file.normalizedSource(),
+                builtIns,
+                candidates.parents,
+                // The replacement of the deprecated function does not exist in Kotlin 2.3.10
+                pluginContext::referenceFunctions,
+                skipsRequiredCode,
+            )
             file to context.findMutants(candidates.expressions, operators).map { it to context.describe(it, path, file.fileEntry) }
         }
         val ids = mutantsByFile.flatMap { (_, mutants) -> mutants.map { (_, mutation) -> mutation } }.distinct()

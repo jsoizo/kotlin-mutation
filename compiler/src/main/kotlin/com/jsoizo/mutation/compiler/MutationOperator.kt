@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irInt
 import org.jetbrains.kotlin.ir.builders.irTemporary
+import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrBlock
 import org.jetbrains.kotlin.ir.expressions.IrCall
@@ -15,11 +16,16 @@ import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFieldAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrMemberAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
+import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
+import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
+import org.jetbrains.kotlin.ir.util.eraseTypeParameters
+import org.jetbrains.kotlin.ir.util.implicitCastIfNeededTo
 import org.jetbrains.kotlin.lexer.KotlinLexer
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.name.CallableId
 
 internal val mutationOperators = listOf(
     boundaryOperator,
@@ -57,8 +63,10 @@ internal class MutationContext(
     val source: String,
     val builtIns: IrBuiltIns,
     private val parents: Map<IrElement, IrElement>,
+    val functionsNamed: (CallableId) -> Collection<IrSimpleFunctionSymbol>,
     val skipsRequiredCode: Boolean = true,
 ) {
+    val typeSystem = IrTypeSystemContextImpl(builtIns)
     private val qualifiedStarts by lazy { source.qualifiedNameStarts() }
 
     fun parentOf(element: IrElement): IrElement? = parents[element]
@@ -110,6 +118,15 @@ internal class MutationContext(
         }
     }
 }
+
+internal fun IrCall.operatorReceiver(): IrExpression? =
+    argumentOf(IrParameterKind.ExtensionReceiver) ?: argumentOf(IrParameterKind.DispatchReceiver)
+
+internal fun IrCall.operatorArgument(): IrExpression? = argumentOf(IrParameterKind.Regular)
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrCall.argumentOf(kind: IrParameterKind): IrExpression? =
+    symbol.owner.parameters.singleOrNull { it.kind == kind }?.let { arguments[it] }
 
 private fun IrElement.operands(): List<IrExpression> = when (this) {
     is IrMemberAccessExpression<*> -> arguments.filterNotNull()
@@ -163,17 +180,35 @@ internal class MutationBuilder(
     /** Evaluates the arguments of [call] once, before every mutant of the expression, so that other calls can read them. */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
     fun moveArgumentsToTemporaries(call: IrCall): List<IrVariable> = call.arguments.mapIndexed { index, argument ->
-        // With the type of the argument, a null Integer from Java would fail only after the next argument is evaluated
-        val type = call.symbol.owner.parameters[index].type
-        ir.irTemporary(checkNotNull(argument), irType = type).also { call.arguments[index] = ir.irGet(it) }
+        val parameter = call.symbol.owner.parameters[index]
+        val value = checkNotNull(argument)
+        val temporary = if (parameter.kind == IrParameterKind.DispatchReceiver) {
+            // A null receiver from Java must fail only in the call, after the next argument is evaluated.
+            // On the JVM, a protected function of another package is accessible only through the type of the subclass.
+            ir.irTemporary(value.withoutNullCheck(), irType = value.type)
+        } else {
+            // The call converts each argument to the erased type of its parameter, so a wrong value fails at the same place
+            ir.irTemporary(value, irType = parameter.type.eraseTypeParameters())
+        }
+        temporary.also { call.arguments[index] = ir.irGet(it) }
     }
 
     /** Calls [changedFunction] with the arguments of [call] instead of evaluating [current] while the mutant is active. */
     fun callInstead(call: IrCall, changedFunction: IrSimpleFunctionSymbol, current: IrExpression): IrExpression {
         val operands = moveArgumentsToTemporaries(call)
-        val changedCall = ir.irCall(changedFunction).apply {
+        val changedCall = ir.irCall(changedFunction, call.type).apply {
             operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
+            call.typeArguments.forEachIndexed { index, type -> typeArguments[index] = type }
         }
         return ir.irIfThenElse(call.type, select(), changedCall, current)
     }
+
+    /** Uses the argument of [call] at [index] instead of evaluating [current] while the mutant is active. */
+    fun useInstead(call: IrCall, index: Int, current: IrExpression): IrExpression {
+        val operand = moveArgumentsToTemporaries(call)[index]
+        return ir.irIfThenElse(call.type, select(), ir.irGet(operand).implicitCastIfNeededTo(call.type), current)
+    }
 }
+
+private fun IrExpression.withoutNullCheck(): IrExpression =
+    if (this is IrTypeOperatorCall && operator == IrTypeOperator.IMPLICIT_NOTNULL) argument else this
