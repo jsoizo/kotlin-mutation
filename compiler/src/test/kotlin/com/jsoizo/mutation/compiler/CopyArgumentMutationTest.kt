@@ -2,6 +2,7 @@ package com.jsoizo.mutation.compiler
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import org.junit.jupiter.api.io.TempDir
 
 class CopyArgumentMutationTest {
@@ -85,5 +86,32 @@ class CopyArgumentMutationTest {
             (every to """user.get().copy(name = see("b"))""") to emptyList(),
             ("user.get().copy(age = see(1))" to "user.get().copy()") to listOf("present User(name=a, age=0)"),
         )
+    }
+
+    @Test
+    fun findsTheCopyFunctionOfALibraryClassWithAPrivateConstructor() {
+        val library = compile(
+            directory.resolve("library").apply { mkdirs() },
+            jvm = """
+                package library
+                @ConsistentCopyVisibility
+                data class Secret private constructor(val value: Int) {
+                    fun copy(times: Long) = List(times.toInt()) { value }
+                }
+                @ExposedCopyVisibility
+                data class Exposed private constructor(val value: Int)
+            """.trimIndent(),
+        ).classes
+        val program = compile(
+            directory,
+            operators = listOf("copy-argument"),
+            classpath = listOf(library),
+            jvm = """
+                fun another(secret: library.Secret) = secret.copy(times = 2)
+                fun generated(exposed: library.Exposed) = exposed.copy(value = 2)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("exposed.copy(value = 2)" to "exposed.copy()"), program.manifest.changes())
     }
 }

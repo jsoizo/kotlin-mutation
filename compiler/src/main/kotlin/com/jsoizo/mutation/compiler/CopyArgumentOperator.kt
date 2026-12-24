@@ -5,7 +5,6 @@ import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.util.functions
-import org.jetbrains.kotlin.ir.util.primaryConstructor
 import org.jetbrains.kotlin.renderer.render
 
 internal val copyArgumentOperator = MutationOperator(
@@ -40,11 +39,10 @@ private fun MutationContext.copyArgumentMutants(call: IrCall): List<Mutant> {
 private fun IrCall.copiesDataClass(): Boolean {
     val function = symbol.owner
     val copied = (function.parent as? IrClass)?.takeIf { it.isData } ?: return false
-    val parameters = function.parameters.drop(1)
     // Without an argument, the call could mean another `copy` of the class
     return function.name.asString() == "copy" && copied.functions.count { it.name == function.name } == 1 &&
-        parameters.all { it.defaultValue != null } &&
-        parameters.map { it.name } == copied.primaryConstructor?.parameters?.map { it.name }
+        // A private `copy` of a library is missing in the class, so the only one can still be another function
+        function.parameters.drop(1).all { it.defaultValue != null }
 }
 
 /** Returns the range between the parentheses of `copy(…)`. */
@@ -68,7 +66,8 @@ private fun MutationContext.writtenArguments(call: IrCall, list: SourceRange): L
     return values.mapIndexed { position, (index, value) ->
         val start = commas.getOrNull(position - 1)?.end ?: list.start
         val end = commas.getOrNull(position)?.start ?: list.end
-        val isNamed = findToken(SourceRange(start, value.start), "=") != null
-        WrittenArgument(index, call.symbol.owner.parameters[index].name.render(), SourceRange(start, end), isNamed)
+        val name = call.symbol.owner.parameters[index].name
+        val isNamed = textAfterToken(SourceRange(start, value.start), name.asString())?.startsWith("=") == true
+        WrittenArgument(index, name.render(), SourceRange(start, end), isNamed)
     }
 }

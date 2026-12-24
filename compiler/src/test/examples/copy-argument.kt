@@ -30,6 +30,8 @@ fun hidden(m: Matrix) = m.copy(cells = listOf(7))
 fun quoted(k: Key) = k.copy("b", 2)
 fun unused(u: User, first: Boolean) { if (first) u.copy(name = "x") else u.copy(age = 2) }
 fun plain(p: Plain) = p.copy(name = "q").name
+fun annotated(p: Point) = p.copy(5, @Suppress(names = ["X"]) 6)
+fun reordered(p: Point, y: Int) = p.copy(5, (y + 1).coerceIn(maximumValue = p.y, minimumValue = p.x))
 
 fun main() {
     val user = User("a", 1)
@@ -52,4 +54,6 @@ fun main() {
     println("quoted " + quoted(Key("a", 1)))
     unused(user, true)
     println("library " + library(1 to "a"))
+    println("annotated " + annotated(Point(3, 4)))
+    println("reordered " + reordered(Point(3, 4), 1))
 }

@@ -28,3 +28,7 @@
 28:37 CopyArgument  p.copy(second = "s") → p.copy()
 30:22 CopyArgument  k.copy("b", 2) → k.copy(`my name` = 2)
 30:22 CopyArgument  k.copy("b", 2) → k.copy("b")
+33:27 CopyArgument  p.copy(5, @Suppress(names = ["X"]) 6) → p.copy(y = @Suppress(names = ["X"]) 6)
+33:27 CopyArgument  p.copy(5, @Suppress(names = ["X"]) 6) → p.copy(5)
+34:35 CopyArgument  p.copy(5, (y + 1).coerceIn(maximumValue = p.y, minimumValue = p.x)) → p.copy(y = (y + 1).coerceIn(maximumValue = p.y, minimumValue = p.x))
+34:35 CopyArgument  p.copy(5, (y + 1).coerceIn(maximumValue = p.y, minimumValue = p.x)) → p.copy(5)
