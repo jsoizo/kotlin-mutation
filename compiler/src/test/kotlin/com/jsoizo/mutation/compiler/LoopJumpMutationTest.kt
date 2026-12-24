@@ -148,4 +148,104 @@ class LoopJumpMutationTest {
             manifest.changes(),
         )
     }
+
+    @Test
+    fun skipsContinueOnlyIfTheRestOfTheBodyCanCheckTheValue() {
+        val manifest = compile(
+            directory,
+            operators = listOf("loop-jump"),
+            jvm = """
+                import kotlin.contracts.*
+                class Box(val item: String?)
+                @OptIn(ExperimentalContracts::class)
+                fun present(s: String?) { contract { returns() implies (s != null) }; if (s == null) error("") }
+                fun show(s: String?) = println(s)
+                fun read(s: String?, b: Box, seen: MutableList<String?>, next: () -> Boolean): Int {
+                    a@ while (true) { if (next()) continue@a; println(s); show(b.item); seen.add(s); print("${'$'}s" + b.item); break }
+                    if (s == null || b.item == null) return 0
+                    return s.length + b.item.length
+                }
+                fun standardContract(s: String?, next: () -> Boolean): Int {
+                    b@ while (true) { if (next()) continue@b; requireNotNull(s); break }
+                    return s.length
+                }
+                fun ownContract(b: Box, next: () -> Boolean): Int {
+                    c@ while (true) { if (next()) continue@c; present(b.item); break }
+                    return b.item.length
+                }
+                fun notNullAssertion(s: String?, next: () -> Boolean): Int {
+                    d@ while (true) { if (next()) continue@d; println(s!!); break }
+                    return s.length
+                }
+                fun cast(o: Any, next: () -> Boolean): Int {
+                    e@ while (true) { if (next()) continue@e; println(o as String); break }
+                    return o.length
+                }
+                fun fallback(s: String?, next: () -> Boolean): Int {
+                    f@ while (true) { if (next()) continue@f; println(s ?: return 0); break }
+                    return s.length
+                }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(listOf("continue@a" to "break@a"), manifest.changes().filter { (original) -> original != "break" })
+    }
+
+    @Test
+    fun skipsContinueIfAValOrAGetterChecksTheValue() {
+        val manifest = compile(
+            directory,
+            operators = listOf("loop-jump"),
+            jvm = """
+                import kotlin.contracts.*
+                @OptIn(ExperimentalContracts::class)
+                val String?.present: Boolean get() { contract { returns(true) implies (this@present != null) }; return this != null }
+                @OptIn(ExperimentalContracts::class)
+                val String?.size: Int get() { contract { returns() implies (this@size != null) }; return this!!.length }
+                fun getter(s: String?, next: () -> Boolean): Int {
+                    a@ while (true) { if (next()) continue@a; if (!s.present) return 0; break }
+                    return s.length
+                }
+                fun printedGetter(s: String?, next: () -> Boolean): Int {
+                    b@ while (true) { if (next()) continue@b; println("${'$'}{s.size}"); break }
+                    return s.length
+                }
+                fun storedCheck(s: String?, next: () -> Boolean): Int {
+                    val ok = s != null
+                    c@ while (true) { if (next()) continue@c; println(s); if (!ok) return 0; break }
+                    return s.length
+                }
+                fun storedSafeCall(s: String?, next: () -> Boolean): Int {
+                    val size = s?.length
+                    d@ while (true) { if (next()) continue@d; println(s); if (size == null) return 0; break }
+                    return s.length
+                }
+                fun checkedCopy(s: String?, next: () -> Boolean): Int {
+                    val t = s
+                    e@ while (true) { if (next()) continue@e; println(s); requireNotNull(t); break }
+                    return s.length
+                }
+                fun checkedOriginal(s: String?, next: () -> Boolean): Int {
+                    val t = s
+                    f@ while (true) { if (next()) continue@f; println(t); requireNotNull(s); break }
+                    return t.length
+                }
+                class Box(val item: String?)
+                fun checkedProperty(b: Box, next: () -> Boolean): Int {
+                    val t = b.item
+                    h@ while (true) { if (next()) continue@h; println(t); requireNotNull(b.item); break }
+                    return t.length
+                }
+                fun unrelatedVal(s: String?, next: () -> Boolean): Int {
+                    val shown = "a" + s
+                    val hash = listOf(s).hashCode()
+                    g@ while (true) { if (next()) continue@g; if (shown == "b" || hash == 1) return 0; break }
+                    if (s == null) return 0
+                    return s.length
+                }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(listOf("continue@g" to "break@g"), manifest.changes().filter { (original) -> original != "break" })
+    }
 }

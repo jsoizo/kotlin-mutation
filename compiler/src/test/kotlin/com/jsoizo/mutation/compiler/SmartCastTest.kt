@@ -48,6 +48,10 @@ class SmartCastTest {
                 listOf("a" to "false", "a" to "true"),
             "fun f(x: Any?): Int { if (x == null) return 0; if (x is String) return x.length; return 1 }" to
                 listOf("x == null" to "false", "x is String" to "false"),
+            "fun f(x: String?, y: Boolean): Int { if (x == null) { while (true) { if (y) return 0 } }; return x.length }" to
+                listOf("y" to "false"),
+            "fun f(x: String?, y: Boolean): Int { if (x == null) { while (true) { if (y) break } }; return x!!.length }" to
+                listOf("x == null" to "false", "y" to "false"),
         )
     }
 

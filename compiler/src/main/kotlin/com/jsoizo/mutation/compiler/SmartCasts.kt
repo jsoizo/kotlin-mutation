@@ -9,8 +9,6 @@ import org.jetbrains.kotlin.ir.expressions.IrBranch
 import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
-import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
-import org.jetbrains.kotlin.ir.expressions.IrElseBranch
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetField
 import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
@@ -27,7 +25,6 @@ import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
-import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.isNullable
@@ -155,7 +152,7 @@ private fun IrExpression.narrowingsIfNotNull(): List<Narrowing> {
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrGetValue.immutableInitializer(): IrExpression? =
+internal fun IrGetValue.immutableInitializer(): IrExpression? =
     (symbol.owner as? IrVariable)?.takeUnless { it.isVar }?.initializer
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -200,7 +197,7 @@ private fun MutationContext.runsCast(narrowing: Narrowing, expression: IrExpress
             val skipped = if (outcome) later.map { it.result } else listOf(parent.result)
             val run = if (outcome) listOf(parent.result) else later.map { it.result }
             val changesWhatFollows =
-                skipped.any { it.leaves() || it.assigns(narrowing.value.first()) } || run.any { it.leavesLoop() }
+                skipped.any { it.neverCompletes() || it.assigns(narrowing.value.first()) } || run.any { it.leavesLoop() }
             runsInBranch || (changesWhatFollows && runsCastAfter(narrowing, conditional))
         }
     }
@@ -225,15 +222,6 @@ private fun IrElement.children(): List<IrElement> = buildList {
     acceptChildrenVoid(object : IrVisitorVoid() {
         override fun visitElement(element: IrElement) { add(element) }
     })
-}
-
-private fun IrElement.leaves(): Boolean = when (this) {
-    is IrContainerExpression -> statements.any { it.leaves() }
-    is IrTypeOperatorCall -> argument.leaves()
-    is IrVariable -> initializer?.leaves() == true
-    is IrWhen -> branches.last() is IrElseBranch && branches.all { it.result.leaves() }
-    is IrExpression -> type.isNothing()
-    else -> false
 }
 
 private fun IrElement.leavesLoop(): Boolean = this is IrBreak || children().any { it.leavesLoop() }

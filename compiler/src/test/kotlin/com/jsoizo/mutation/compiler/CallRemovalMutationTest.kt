@@ -61,6 +61,17 @@ class CallRemovalMutationTest {
                     while (true) { l.forEach { if (it > 7) return it }; break }
                     l.run { while (true) { if (size > 1) return 1 } }
                 }
+                fun unreachableJumps(c: Boolean, l: List<Int>): Int {
+                    if (c) { while (true) { run { while (true) { if (l.size > 1) return 1 } }; break } }
+                    else { l.run { if (c) { run { while (true) { if (size > 2) return 1 } }; return@run } else { return 2 } } }
+                }
+                fun anonymousFunction(c: Boolean, l: List<Int>): Int {
+                    run(fun() { if (c) { run { while (true) { if (l.size > 1) error("") } }; return } else { while (true) {} } })
+                }
+                fun uninitialized(c: Boolean, d: Boolean, l: List<Int>): Int {
+                    if (c) { val y: Int; if (d) { run { while (true) { if (l.size > 1) return 1 } } } else { y = 2 }; return y }
+                    else { return 3 }
+                }
             """.trimIndent(),
         ).manifest
 

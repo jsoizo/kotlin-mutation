@@ -55,12 +55,13 @@ fun caught(l: List<Int>): Int {
 }
 fun endless(l: List<Int>): Int { var n = 0; while (true) { l.forEach { if (it > 5) return it }; if (n++ > 3) error("endless") } }
 fun beforeEndless(l: List<Int>): Int { l.forEach { if (it > 6) return it }; while (true) { if (l.size > 1) return 1 } }
+fun inBranch(l: List<Int>): Int { if (l.size > 1) { l.forEach { if (it > 6) return it }; return 1 } else { return 2 } }
 
 fun main() {
     val log = mutableListOf<Int>()
     val server = Server(log) { log += 20 }
     val lambdaLog = mutableListOf(7)
-    val exits = listOf(::thrown, ::failed, ::returned, ::caught, ::endless, ::beforeEndless)
+    val exits = listOf(::thrown, ::failed, ::returned, ::caught, ::endless, ::beforeEndless, ::inBranch)
     val printed = listOf(
         "checked " + checked(1),
         "rejected " + runCatching { checked(0) }.exceptionOrNull()?.message,
