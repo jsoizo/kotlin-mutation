@@ -53,7 +53,7 @@ class EmbeddedMutantsTest {
 private val swapOperands = testOperator("swap-operands", "b() < a()") { call, current ->
     val operands = moveArgumentsToTemporaries(call)
     val swapped = ir.irCall(call.symbol).apply {
-        operands.reversed().forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
+        operands.reversed().forEachIndexed { index, operand -> arguments[index] = operand?.let(ir::irGet) }
     }
     ir.irIfThenElse(current.type, select(), swapped, current)
 }

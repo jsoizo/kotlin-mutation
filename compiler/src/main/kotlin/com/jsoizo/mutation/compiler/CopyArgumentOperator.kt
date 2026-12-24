@@ -1,14 +1,7 @@
 package com.jsoizo.mutation.compiler
 
-import org.jetbrains.kotlin.ir.builders.irCall
-import org.jetbrains.kotlin.ir.builders.irGet
-import org.jetbrains.kotlin.ir.builders.irIfThenElse
-import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.declarations.IrClass
-import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrCall
-import org.jetbrains.kotlin.ir.expressions.IrExpression
-import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.util.functions
@@ -39,7 +32,7 @@ private fun MutationContext.copyArgumentMutants(call: IrCall): List<Mutant> {
         }
         val written = if (omitted === arguments.first()) kept.joinToString(",").trimStart() else kept.joinToString(",")
         val replacement = textOf(range.copy(end = list.start)) + written + ")"
-        Mutant("CopyArgument", range, replacement) { current -> omitArgument(call, omitted.index, current) }
+        Mutant("CopyArgument", range, replacement) { current -> callInstead(call, call.symbol, current, omitted.index) }
     }
 }
 
@@ -78,21 +71,4 @@ private fun MutationContext.writtenArguments(call: IrCall, list: SourceRange): L
         val isNamed = findToken(SourceRange(start, value.start), "=") != null
         WrittenArgument(index, call.symbol.owner.parameters[index].name.render(), SourceRange(start, end), isNamed)
     }
-}
-
-/** The omitted argument is still evaluated, so that only the copied value changes. */
-private fun MutationBuilder.omitArgument(call: IrCall, omitted: Int, current: IrExpression): IrExpression {
-    val values = call.arguments.map { argument -> argument?.let(::temporaryFor) }
-    values.forEachIndexed { index, value -> call.arguments[index] = value?.let(ir::irGet) }
-    val changed = ir.irCall(call.symbol, call.type).apply {
-        values.forEachIndexed { index, value -> if (index != omitted) arguments[index] = value?.let(ir::irGet) }
-    }
-    return ir.irIfThenElse(call.type, select(), changed, current)
-}
-
-/** Reuses a variable that cannot change, such as the one that an earlier mutant of the same call created. */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun MutationBuilder.temporaryFor(argument: IrExpression): IrVariable {
-    val existing = (argument as? IrGetValue)?.symbol?.owner as? IrVariable
-    return existing?.takeIf { !it.isVar } ?: ir.irTemporary(argument)
 }
