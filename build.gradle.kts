@@ -52,6 +52,7 @@ publishing {
 
 dependencies {
     compileOnly(libs.kotlin.gradle.plugin)
+    implementation(libs.jna)
     implementation(libs.kotlinx.html)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.kotlin.gradle.plugin)
