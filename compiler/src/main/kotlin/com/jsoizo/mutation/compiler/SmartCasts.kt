@@ -1,5 +1,9 @@
 package com.jsoizo.mutation.compiler
 
+import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.fir.declarations.FirContractDescriptionOwner
+import org.jetbrains.kotlin.fir.declarations.FirProperty
+import org.jetbrains.kotlin.fir.lazy.AbstractFir2IrLazyDeclaration
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrFunction
@@ -29,6 +33,7 @@ import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.isNullable
 import org.jetbrains.kotlin.ir.util.isSubtypeOf
+import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.ir.visitors.acceptVoid
@@ -88,13 +93,34 @@ private fun MutationContext.possibleNarrowings(condition: IrExpression, outcome:
     condition is IrCall && condition.isEquality() ->
         condition.comparedToBoolean().flatMap { (operand, value) -> possibleNarrowings(operand, outcome == value) }
     // An argument that is already cast was narrowed by an earlier check
-    condition is IrCall ->
-        condition.arguments.filterNotNull().filter { it.type.isNullable() || it !is IrTypeOperatorCall }
+    condition is IrCall && condition.canHaveContract() ->
+        (condition.arguments.filterNotNull() - condition.unboxedArguments().toSet())
+            .filter { it.type.isNullable() || it !is IrTypeOperatorCall }
             .mapNotNull { argument -> argument.stableValue()?.let { Narrowing(it, type = null) } }
     condition is IrWhen && condition.isLogical ->
         possibleNarrowings(condition.leftOperand, outcome) + possibleNarrowings(condition.rightOperand, outcome)
     else -> emptyList()
 }
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+internal fun IrCall.canHaveContract(): Boolean {
+    // The declaration that a library class inherits has no contract of its own
+    val function = symbol.owner.let { it.resolveFakeOverride() ?: it }
+    val declaration = (function as? AbstractFir2IrLazyDeclaration<*>)?.fir ?: (function.metadata as? FirMetadataSource.Function)?.fir
+    // The compiler has no declaration for built-in checks such as `a == null` and `a!!`
+    return when (declaration) {
+        is FirProperty -> false
+        is FirContractDescriptionOwner -> declaration.contractDescription != null
+        else -> true
+    }
+}
+
+/** `x > 0` reads a smart-cast `x` of type `Int?` without an implicit cast. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrCall.unboxedArguments(): List<IrExpression> =
+    symbol.owner.parameters.zip(arguments).mapNotNull { (parameter, argument) ->
+        argument?.takeIf { parameter.type.isPrimitiveType() && !it.type.isPrimitiveType() }
+    }
 
 private fun combine(logical: IrWhen, outcome: Boolean, left: List<Narrowing>, right: List<Narrowing>): List<Narrowing> =
     if (logical.isAnd == outcome) {
@@ -237,7 +263,6 @@ private fun MutationContext.hasCast(narrowing: Narrowing, branches: List<IrBranc
         (!narrowsAgain(false) && hasCast(narrowing, branches.drop(1)))
 }
 
-@OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun MutationContext.hasCast(narrowing: Narrowing, element: IrElement?): Boolean {
     var found = false
     element?.acceptVoid(object : IrVisitorVoid() {
@@ -259,11 +284,7 @@ private fun MutationContext.hasCast(narrowing: Narrowing, element: IrElement?): 
         }
 
         override fun visitCall(expression: IrCall) {
-            // `x > 0` reads a smart-cast `x` of type `Int?` without an implicit cast
-            found = found || expression.symbol.owner.parameters.zip(expression.arguments).any { (parameter, argument) ->
-                argument != null && parameter.type.isPrimitiveType() && !argument.type.isPrimitiveType() &&
-                    argument.stableValue() == narrowing.value
-            }
+            found = found || expression.unboxedArguments().any { it.stableValue() == narrowing.value }
             super.visitCall(expression)
         }
     })

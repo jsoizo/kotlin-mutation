@@ -160,6 +160,40 @@ class SmartCastTest {
     }
 
     @Test
+    fun ignoresCallsThatCannotCheckAnArgument() {
+        assertChanges(
+            "condition",
+            "fun f(x: String?, l: List<String?>): Int { if (l.contains(x)) return 0; if (x == null) return 1; return x.length }" to
+                listOf("l.contains(x)" to "false"),
+            "fun f(x: String?, l: List<String?>): Int { if (x.isNullOrEmpty() || x in l) return 0; return x.length }" to emptyList(),
+            "fun f(n: Int?): Int { requireNotNull(n); if (n < 3) return 0; return n + 1 }" to listOf("n < 3" to "false"),
+        )
+        assertChanges(
+            "logical-operand",
+            "fun f(n: Int?, m: Int?): Int { if (n == null || m == null || n < m) return 0; return n + m }" to
+                listOf("n == null || m == null || n < m" to "n == null || m == null"),
+            "fun f(n: Int?, a: Boolean): Int { if (n != null && n < 3 && a) return n + 2; return 0 }" to
+                listOf("n != null && n < 3" to "n != null", "n != null && n < 3 && a" to "n != null && n < 3"),
+            "fun f(x: String?, a: Boolean): Int { if (a || x.isNullOrEmpty()) return 0; return x.length }" to
+                listOf("a || x.isNullOrEmpty()" to "x.isNullOrEmpty()"),
+        )
+    }
+
+    @Test
+    fun recognizesContractsOfGettersAndMembers() {
+        val import = "kotlin.contracts"
+        val returnsTrue = "$import.contract { returns(true) implies"
+        val optIn = "@OptIn($import.ExperimentalContracts::class)"
+        assertChanges(
+            "condition",
+            "$optIn val String?.ok: Boolean get() { $returnsTrue (this@ok != null) }; return this != null }; " +
+                "fun f(x: String?) = if (x.ok) x.length else 0" to listOf("x.ok" to "false"),
+            "open class B { $optIn fun ok(v: Any?): Boolean { $returnsTrue (v is String) }; return v is String } }; class C : B(); " +
+                "fun f(x: Any?) = if (C().ok(x)) x.length else 0" to listOf("C().ok(x)" to "false"),
+        )
+    }
+
+    @Test
     fun flipsOnlyLiteralsThatASmartCastDoesNotDependOn() {
         assertChanges(
             "boolean-literal",
