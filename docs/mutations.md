@@ -57,7 +57,7 @@ The following code is skipped:
 
 The examples use these variables: `x` and `y` are `Int`, `n` is a `var` of type `Int`, `p` and `q` are `Boolean`, `s` is `String?`, `any` is `Any`, and `list` is `MutableList<Int>`.
 
-Each table lists every mutant that the operator creates from the code. The mutants are the same with Kotlin 2.3, 2.4, and 2.5 unless the table has a column for each version. "None" means that this operator creates no mutant. [Other operators](#several-operators-on-the-same-code) may still create some.
+Each table lists every mutant that the operator creates from the code. The mutants are the same with Kotlin 2.3, 2.4, and 2.5. "None" means that this operator creates no mutant. [Other operators](#several-operators-on-the-same-code) may still create some.
 
 ### `boundary`
 
@@ -137,13 +137,7 @@ Treats the left side as `null`. The left side is still evaluated.
 | `s ?: "none"` | `"none"` |
 | `s ?: return` | `return` |
 
-If the right side uses the variable on the left, the result can depend on the Kotlin version. In the following examples, `f` takes a `Nothing?`:
-
-| Code | Kotlin 2.3 and 2.4 | Kotlin 2.5 |
-| --- | --- | --- |
-| `s ?: f(s)` | `f(s)`, which fails with a `ClassCastException` | None |
-| `s ?: listOf(s)` | `listOf(s)` | None |
-| `s ?: s.orEmpty()` | None | `s.orEmpty()` |
+The mutant fails with a `ClassCastException` if the right side passes the left value to something that accepts only `null`, such as `s ?: f(s)` where `f` takes a `Nothing?`.
 
 ### `safe-call`
 

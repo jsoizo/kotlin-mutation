@@ -12,19 +12,31 @@ class NullHandlingMutationTest {
     private val nullOperators = listOf("elvis", "safe-call", "safe-cast")
 
     @Test
-    fun skipsFallbackThatRequiresTheLeftSideToBeNull() {
+    fun mutatesFallbackThatUsesTheLeftSideAsNull() {
         val program = compile(
             directory,
             operators = nullOperators,
             jvm = """
                 fun fallback(x: Nothing?) = "empty"
-                fun label(x: String?) = x ?: fallback(x)
-                fun other(x: String?) = x ?: x.orEmpty()
-                fun main() { println(label("value") + other("!")) }
+                fun required(x: String?) = x ?: fallback(x)
+                fun generic(x: String?) = x ?: listOf(x)
+                fun receiver(x: String?) = x ?: x.orEmpty()
+                fun member(x: String?) = x ?: x.toString()
+                fun main() {
+                    println("required " + runCatching { required("a") }.getOrElse { it::class.simpleName })
+                    println("generic " + generic("b"))
+                    println("receiver " + receiver("c"))
+                    println("member " + member("d"))
+                }
             """.trimIndent(),
         )
-        assertEquals(listOf("x ?: x.orEmpty()" to "x.orEmpty()"), program.manifest.changes())
-        assertEquals(listOf("value!"), program.run(program.manifest.single().id).output)
+        program.assertMutantOutputs(
+            original = listOf("required a", "generic b", "receiver c", "member d"),
+            ("x ?: fallback(x)" to "fallback(x)") to listOf("required ClassCastException"),
+            ("x ?: listOf(x)" to "listOf(x)") to listOf("generic [b]"),
+            ("x ?: x.orEmpty()" to "x.orEmpty()") to emptyList(),
+            ("x ?: x.toString()" to "x.toString()") to emptyList(),
+        )
     }
 
     @Test
