@@ -70,7 +70,7 @@ class MutationPlugin : Plugin<Project> {
         val reportTargets = targets.associate { mutationTarget ->
             val target = mutationTarget.name
             val result = MutationRunner(
-                target, work, output, invocation.commandFor(target),
+                target, work, output, invocation.commandFor(mutationTarget),
                 project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout,
             ).run()
             val report = result.toReport()

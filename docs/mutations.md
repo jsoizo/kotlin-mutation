@@ -301,7 +301,9 @@ Some operators skip code that another operator already changes. The sections for
 
 1. **Build:** compile the target once with all mutants included, and compile and link its tests.
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
-3. **Mutants:** for each reached mutant, run the whole test task again in a new Gradle process with that mutant active.
+3. **Mutants:** for each reached mutant, run the whole test task again in a separate Gradle build with that mutant active.
+
+For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets use the Gradle command line.
 
 The tests need no changes. Only the tests of the same module and target are used.
 

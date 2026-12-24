@@ -7,14 +7,13 @@ internal const val WORKER_PROPERTY = "mutation.worker"
 internal const val TARGET_PROPERTY = "mutation.target"
 
 internal class GradleInvocation(
-    gradleHome: File,
-    rootDir: File,
+    private val gradleHome: File,
+    private val rootDir: File,
     output: File,
     workerPath: String,
     start: StartParameter,
 ) {
-    private val command = buildList {
-        addAll(listOf(gradleHome.resolve("bin/gradle").absolutePath, "-p", rootDir.absolutePath))
+    private val arguments = buildList {
         addAll(listOf("--project-cache-dir", output.resolve("cache").absolutePath))
         addAll(listOf("--no-build-cache", "--no-configuration-cache", "-Pkotlin.incremental=false"))
         start.projectProperties.filterKeys { !it.startsWith("mutation.") && it != "kotlin.incremental" }
@@ -24,5 +23,18 @@ internal class GradleInvocation(
         if (start.isOffline) add("--offline")
     }
 
-    fun commandFor(target: String): List<String> = command + "-P$TARGET_PROPERTY=$target"
+    fun commandFor(target: MutationTarget): GradleCommand {
+        val buildArguments = arguments + "-P$TARGET_PROPERTY=${target.name}"
+        return when (target.runtime) {
+            MutationRuntime.JVM -> GradleCommand.Tooling(gradleHome, rootDir, buildArguments)
+            MutationRuntime.MACOS_ARM64 -> GradleCommand.Cli(
+                listOf(gradleHome.resolve("bin/gradle").absolutePath, "-p", rootDir.absolutePath) + buildArguments,
+            )
+        }
+    }
+}
+
+internal sealed interface GradleCommand {
+    data class Cli(val command: List<String>) : GradleCommand
+    data class Tooling(val gradleHome: File, val rootDir: File, val arguments: List<String>) : GradleCommand
 }

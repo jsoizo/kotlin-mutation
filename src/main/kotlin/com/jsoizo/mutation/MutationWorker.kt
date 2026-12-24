@@ -31,7 +31,7 @@ internal fun configureWorker(project: Project) {
         task.doLast {
             extract(compilerJar, tools.resolve("compiler.jar"))
             extract("common.kt", runtime.resolve("Select.kt"))
-            extract(mutationTarget.runtimeSource, runtime.resolve("Env.kt"))
+            extract(mutationTarget.runtime.source, runtime.resolve("Env.kt"))
         }
     }
     val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)

@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 
 class GradleInvocationTest {
     @Test
@@ -34,15 +35,14 @@ class GradleInvocationTest {
 
         val invocation = GradleInvocation(gradleHome, rootDir, output, ":shared", start)
 
-        val command = invocation.commandFor("jvm")
+        val command = assertIs<GradleCommand.Tooling>(
+            invocation.commandFor(MutationTarget("desktop", MutationRuntime.JVM)),
+        )
 
-        assertEquals(gradleHome.resolve("bin/gradle").absolutePath, command.first())
-        val consecutiveArguments = command.zipWithNext()
-        assertContains(consecutiveArguments, "-p" to rootDir.absolutePath)
-        assertContains(consecutiveArguments, "--project-cache-dir" to output.resolve("cache").absolutePath)
+        assertEquals(gradleHome, command.gradleHome)
+        assertEquals(rootDir, command.rootDir)
         assertEquals(
             listOf(
-                "-p", rootDir.absolutePath,
                 "--project-cache-dir", output.resolve("cache").absolutePath,
                 "--no-build-cache",
                 "--no-configuration-cache",
@@ -53,25 +53,33 @@ class GradleInvocationTest {
                 "-Dkotlin.incremental=true",
                 "-Pmutation.worker=:shared",
                 "--offline",
-                "-Pmutation.target=jvm",
-            ).sorted(),
-            command.drop(1).sorted(),
+                "-Pmutation.target=desktop",
+            ),
+            command.arguments,
         )
     }
 
     @Test
     fun selectsEachTargetIndependentlyForAnOnlineRootBuild() {
-        val rootDir = File("root")
+        val gradleHome = File("Gradle home")
+        val rootDir = File("root project")
         val start = ProjectBuilder.builder().build().gradle.startParameter
-        val invocation = GradleInvocation(File("gradle"), rootDir, rootDir.resolve("build/mutation"), ":", start)
+        val invocation = GradleInvocation(gradleHome, rootDir, rootDir.resolve("build/mutation"), ":", start)
 
-        val commands = listOf("jvm", "macosArm64").associateWith(invocation::commandFor)
+        val native = assertIs<GradleCommand.Cli>(
+            invocation.commandFor(MutationTarget("host", MutationRuntime.MACOS_ARM64)),
+        ).command
+        val jvm = assertIs<GradleCommand.Tooling>(
+            invocation.commandFor(MutationTarget("desktop", MutationRuntime.JVM)),
+        ).arguments
 
-        for ((target, command) in commands) {
-            assertFalse("--offline" in command)
+        assertEquals(gradleHome.resolve("bin/gradle").absolutePath, native.first())
+        assertContains(native.zipWithNext(), "-p" to rootDir.absolutePath)
+        for ((target, arguments) in mapOf("desktop" to jvm, "host" to native)) {
+            assertFalse("--offline" in arguments)
             assertEquals(
-                listOf("-Pmutation.worker=:", "-Pmutation.target=$target").sorted(),
-                command.filter { it.startsWith("-Pmutation.") }.sorted(),
+                listOf("-Pmutation.worker=:", "-Pmutation.target=$target"),
+                arguments.filter { it.startsWith("-Pmutation.") },
             )
         }
     }

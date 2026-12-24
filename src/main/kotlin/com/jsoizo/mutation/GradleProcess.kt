@@ -1,22 +1,34 @@
 package com.jsoizo.mutation
 
+import org.gradle.api.GradleException
 import org.gradle.api.logging.Logging
+import org.gradle.tooling.BuildCancelledException
+import org.gradle.tooling.BuildException
+import org.gradle.tooling.GradleConnectionException
+import org.gradle.tooling.GradleConnector
+import org.gradle.tooling.ResultHandler
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 internal const val ACTIVE_ID_PROPERTY = "mutation.activeId"
 internal const val HITS_PROPERTY = "mutation.hits"
 internal const val ACTIVE_ID_ENV = "KOTLIN_MUTATION_ID"
 internal const val HITS_ENV = "KOTLIN_MUTATION_HITS"
 
+private const val CANCELLATION_GRACE_SECONDS = 10L
+private val mutationEnvironment = setOf(ACTIVE_ID_ENV, HITS_ENV)
+
 internal data class GradleRun(val exitCode: Int?, val hits: Set<Int>)
 
 internal fun runGradle(
-    command: List<String>,
+    command: GradleCommand,
+    tasks: List<String>,
     log: File,
     activeId: Int,
     timeoutSeconds: Int?,
@@ -24,17 +36,95 @@ internal fun runGradle(
     val hits = log.resolveSibling("hits-${UUID.randomUUID()}").toPath()
     try {
         Files.createDirectories(hits)
-        val properties = listOf("-P$ACTIVE_ID_PROPERTY=$activeId", "-P$HITS_PROPERTY=${hits.toAbsolutePath()}")
-        val builder = ProcessBuilder(command + properties).redirectErrorStream(true).redirectOutput(log)
-        builder.environment().remove(ACTIVE_ID_ENV)
-        builder.environment().remove(HITS_ENV)
-        val exitCode = awaitExit(builder.start(), hits, timeoutSeconds)
+        val arguments = tasks + listOf("-P$ACTIVE_ID_PROPERTY=$activeId", "-P$HITS_PROPERTY=${hits.toAbsolutePath()}")
+        val exitCode = when (command) {
+            is GradleCommand.Cli -> {
+                val builder = ProcessBuilder(command.command + arguments).redirectErrorStream(true).redirectOutput(log)
+                builder.environment().keys.removeAll(mutationEnvironment)
+                awaitExit(builder.start(), hits, timeoutSeconds)
+            }
+            is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, timeoutSeconds)
+        }
         val reached = Files.newDirectoryStream(hits).use { paths ->
             paths.map { it.fileName.toString().toInt() }.toSet()
         }
         return GradleRun(exitCode, reached)
     } finally {
         hits.toFile().deleteRecursively()
+    }
+}
+
+private fun runToolingBuild(
+    command: GradleCommand.Tooling,
+    arguments: List<String>,
+    log: File,
+    hits: Path,
+    timeoutSeconds: Int?,
+): Int? = log.outputStream().use { output ->
+    val connection = try {
+        GradleConnector.newConnector().useInstallation(command.gradleHome).forProjectDirectory(command.rootDir).connect()
+    } catch (error: GradleConnectionException) {
+        throw IOException(error.reportMessage(), error)
+    }
+    val cancellation = GradleConnector.newCancellationTokenSource()
+    val finished = CompletableFuture<GradleConnectionException?>()
+
+    fun cancelBuild() {
+        try {
+            cancellation.cancel()
+            val failure = finished.get(CANCELLATION_GRACE_SECONDS, TimeUnit.SECONDS)
+            if (failure != null && failure !is BuildCancelledException && failure !is BuildException) {
+                throw GradleException("Could not confirm that the cancelled Gradle build stopped. See $log", failure)
+            }
+        } catch (error: TimeoutException) {
+            throw GradleException("Gradle did not finish cancelling within ${CANCELLATION_GRACE_SECONDS}s. See $log", error)
+        } finally {
+            stopTestProcesses(hits)
+        }
+    }
+
+    var started = false
+    try {
+        connection.newBuild().withArguments(command.arguments + arguments)
+            .setEnvironmentVariables(System.getenv() - mutationEnvironment)
+            .setStandardOutput(output).setStandardError(output)
+            .withCancellationToken(cancellation.token())
+            .run(object : ResultHandler<Void> {
+                override fun onComplete(result: Void?) {
+                    finished.complete(null)
+                }
+
+                override fun onFailure(failure: GradleConnectionException) {
+                    finished.complete(failure)
+                }
+            })
+        started = true
+
+        val failure = try {
+            if (timeoutSeconds == null) finished.get() else finished.get(timeoutSeconds.toLong(), TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            cancelBuild()
+            return null
+        } catch (interrupted: InterruptedException) {
+            try {
+                cancelBuild()
+            } catch (error: Exception) {
+                interrupted.addSuppressed(error)
+            }
+            throw interrupted
+        }
+        when (failure) {
+            null -> 0
+            is BuildException -> 1
+            else -> throw IOException(failure.reportMessage(), failure)
+        }
+    } finally {
+        if (started && !finished.isDone) {
+            // Closing a Tooling API connection waits for pending operations.
+            finished.whenCompleteAsync { _, _ -> connection.close() }
+        } else {
+            connection.close()
+        }
     }
 }
 
@@ -56,7 +146,11 @@ private fun terminate(process: Process, hits: Path) {
     val descendants = process.descendants().use { it.toList() }
     process.destroyForcibly()
     descendants.asReversed().forEach { it.destroyForcibly() }
-    // A Gradle daemon that is about to expire exits without stopping its native test process
+    stopTestProcesses(hits)
+}
+
+private fun stopTestProcesses(hits: Path) {
+    // A Gradle daemon can exit while its test process is still running.
     try {
         testProcesses(hits).forEach { it.destroyForcibly() }
     } catch (error: IOException) {
