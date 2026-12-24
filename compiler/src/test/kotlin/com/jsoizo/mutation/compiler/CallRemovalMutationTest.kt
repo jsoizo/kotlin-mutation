@@ -118,8 +118,18 @@ class CallRemovalMutationTest {
                 fun used(d: Derived, names: MutableList<String>?, map: MutableMap<String, Int>): Boolean {
                     val first = if (d.count > 0) maxOf(1, 2) else minOf(1, 2)
                     d.count = maxOf(first, 3)
-                    map["a"] = 1
-                    map += "b" to 2
+                    val array = arrayOf("a")
+                    array[0] = "b"
+                    array.set(0, "c")
+                    val ints = IntArray(1)
+                    ints[0] = 1
+                    val unsignedInts = UIntArray(1)
+                    unsignedInts[0] = 1u
+                    val list = mutableListOf(1)
+                    list[0] += 1
+                    list[0]++
+                    var readOnly = listOf(1)
+                    readOnly += 2
                     d.size
                     names?.clear()
                     names ?: map.clear()
@@ -134,6 +144,6 @@ class CallRemovalMutationTest {
             """.trimIndent(),
         ).manifest
 
-        assertEquals(listOf(record(1, 15, 5, 15, 16, "map.clear()", "Unit", mutatorName = "CallRemoval")), manifest)
+        assertEquals(listOf(record(1, 25, 5, 25, 16, "map.clear()", "Unit", mutatorName = "CallRemoval")), manifest)
     }
 }

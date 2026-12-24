@@ -14,11 +14,11 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | `a ?: b` | Always use `b`; `a` is still evaluated |
 | `a?.b`, `a?.b()`, `a?.b = c` | Always return `null` without accessing `b`; `a` is still evaluated |
 | `a as? T` | Always return `null`; `a` is still evaluated |
-| Calls whose value is unused, such as `list.add(1)` or `require(x > 0)` | Skip the call and its arguments; the report shows `Unit` as the replacement |
+| Calls whose value is unused, such as `list.add(1)`, `list += 1`, `map[k] = v`, or `require(x > 0)` | Skip the call and its arguments; the report shows `Unit` as the replacement |
 | `true`, `false` | Flip the literal |
-| `+`, `-`, `*`, `/`, `%`, unary `-` on numeric primitives | `+` ↔ `-`, `*` ↔ `/`, `%` → `*`, `-x` → `x` |
-| `++`, `--` on numeric primitives | `++` ↔ `--`, both prefix and postfix |
-| `+=`, `-=`, `*=`, `/=`, `%=` on numeric primitives | `+=` ↔ `-=`, `*=` ↔ `/=`, `%=` → `*=` |
+| `+`, `-`, `*`, `/`, `%`, unary `-` | `+` ↔ `-`, `*` ↔ `/`, `%` → `*`, if the type has a matching operator; `-x` → `x` |
+| `++`, `--` | `++` ↔ `--`, both prefix and postfix, if the type has a matching operator |
+| `+=`, `-=`, `*=`, `/=`, `%=` | `+=` ↔ `-=`, `*=` ↔ `/=`, `%=` → `*=`, if the type has a matching operator |
 | `..`, `..<`, `until` | Switch whether the range includes its end (`..` ↔ `..<`, `until` → `..`) |
 | `break`, `continue` | Swap the two jumps (`break` ↔ `continue`), keeping the label |
 
@@ -125,10 +125,10 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 - Skips the branches of an exhaustive `when` without `else`, because no other branch could match.
 - Still evaluates a condition that is replaced with `true` or `false`, and the left operand when only the right operand of `&&` or `||` is kept, including their side effects.
 - Skips a `?.` or `as?` directly followed by `?:` or another `?.`, because the change to the later operator gives the same result: `a?.b ?: c` has one mutation, `c`.
-- Does not remove calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`. Assignments such as `list += x` and `map[k] = v` are not removed either.
+- Does not remove calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`. Assignments to variables, properties, and array elements, such as `array[i] = x`, are not removed either.
 - Can remove a call that a smart cast depends on, such as `require(x != null)`. On Native, a later use of `x` can then crash the whole test process.
 - Does not flip `true` in `while (true)`, flip the branches of an exhaustive `when` without `else`, or remove the sign of a literal such as `-1`.
-- Does not mutate arithmetic on `Char`, unsigned integers, or classes with their own operators.
+- Mutates arithmetic only if a matching operator has the same parameters and the same result type. For example, `string + x`, `map + pair`, and `duration / duration` have none. Removes a unary `-` only if the operand has the type of the result, except for `Byte` and `Short`.
 - Mutates only `Int`, `Long`, `Short`, `Byte`, `Char`, and unsigned ranges written with an operator. Skips `Double` and other `Comparable` ranges, where `..` and `..<` have different types, user-defined range operators, and calls such as `a.rangeTo(b)` and `a.until(b)`.
 - Skips a `break` or `continue` when later code needs what the swapped jump leaves out: the initialization of a variable, a check that a smart cast depends on, or a `return` from a function that needs a result.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
