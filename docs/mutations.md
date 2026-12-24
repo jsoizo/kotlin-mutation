@@ -298,7 +298,12 @@ Omits one argument of the `copy` function of a data class, so the property keeps
 | `u.copy(name = n, age = a)` | `u.copy(age = a)`, `u.copy(name = n)` |
 | `u.copy(n, a)` | `u.copy(age = a)`, `u.copy(n)` |
 
-The omitted argument is still evaluated, so its side effects remain. A `copy` function that you write yourself is not changed, and neither is a call with an argument that never returns a value, such as `copy(name = error("x"))`.
+The omitted argument is still evaluated, so its side effects remain. There is no mutant if:
+
+- the class has another function named `copy`, because the call without the argument could mean that function
+- the copy is unused, because `call-removal` already removes the call
+- an argument never returns a value, such as `copy(name = error("x"))`
+- the last argument is a lambda outside the parentheses
 
 ## Smart casts
 
@@ -331,7 +336,7 @@ Operators work independently, so one line can have several mutants:
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 
-Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, and `boolean-literal` list these cases.
+Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, `boolean-literal`, and `copy-argument` list these cases.
 
 ## How mutants are tested
 

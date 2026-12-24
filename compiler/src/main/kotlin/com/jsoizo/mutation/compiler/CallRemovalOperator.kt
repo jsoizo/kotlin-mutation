@@ -82,7 +82,7 @@ private fun IrFunction.isArrayMember(): Boolean =
 internal fun IrElement.coercedToUnit(): IrExpression? =
     (this as? IrTypeOperatorCall)?.takeIf { it.operator == IrTypeOperator.IMPLICIT_COERCION_TO_UNIT }?.argument
 
-private fun MutationContext.isValueUnused(element: IrElement): Boolean = when (val parent = parentOf(element)) {
+internal fun MutationContext.isValueUnused(element: IrElement): Boolean = when (val parent = parentOf(element)) {
     is IrBlockBody -> true
     is IrTypeOperatorCall -> parent.coercedToUnit() != null
     is IrContainerExpression -> parent.statements.last() !== element || isValueUnused(parent)

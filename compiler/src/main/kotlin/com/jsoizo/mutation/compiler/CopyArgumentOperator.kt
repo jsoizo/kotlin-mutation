@@ -5,14 +5,15 @@ import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
 import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.declarations.IrClass
-import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.isNothing
+import org.jetbrains.kotlin.ir.util.functions
 import org.jetbrains.kotlin.ir.util.primaryConstructor
+import org.jetbrains.kotlin.renderer.render
 
 internal val copyArgumentOperator = MutationOperator(
     id = "copy-argument",
@@ -25,6 +26,7 @@ private class WrittenArgument(val index: Int, val name: String, val range: Sourc
 
 private fun MutationContext.copyArgumentMutants(call: IrCall): List<Mutant> {
     if (!call.copiesDataClass() || call.arguments.any { it?.type?.isNothing() == true }) return emptyList()
+    if (isValueUnused(call)) return emptyList()
     val range = rangeOf(call) ?: return emptyList()
     val list = argumentListOf(call, range) ?: return emptyList()
     val arguments = writtenArguments(call, list) ?: return emptyList()
@@ -46,7 +48,9 @@ private fun IrCall.copiesDataClass(): Boolean {
     val function = symbol.owner
     val copied = (function.parent as? IrClass)?.takeIf { it.isData } ?: return false
     val parameters = function.parameters.drop(1)
-    return function.name.asString() == "copy" && parameters.all { it.defaultValue != null } &&
+    // Without an argument, the call could mean another `copy` of the class
+    return function.name.asString() == "copy" && copied.functions.count { it.name == function.name } == 1 &&
+        parameters.all { it.defaultValue != null } &&
         parameters.map { it.name } == copied.primaryConstructor?.parameters?.map { it.name }
 }
 
@@ -72,7 +76,7 @@ private fun MutationContext.writtenArguments(call: IrCall, list: SourceRange): L
         val start = commas.getOrNull(position - 1)?.end ?: list.start
         val end = commas.getOrNull(position)?.start ?: list.end
         val isNamed = findToken(SourceRange(start, value.start), "=") != null
-        WrittenArgument(index, call.symbol.owner.parameters[index].name.asString(), SourceRange(start, end), isNamed)
+        WrittenArgument(index, call.symbol.owner.parameters[index].name.render(), SourceRange(start, end), isNamed)
     }
 }
 
@@ -86,9 +90,9 @@ private fun MutationBuilder.omitArgument(call: IrCall, omitted: Int, current: Ir
     return ir.irIfThenElse(call.type, select(), changed, current)
 }
 
-/** Reuses the variable that an earlier mutant of the same call created. */
+/** Reuses a variable that cannot change, such as the one that an earlier mutant of the same call created. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun MutationBuilder.temporaryFor(argument: IrExpression): IrVariable {
     val existing = (argument as? IrGetValue)?.symbol?.owner as? IrVariable
-    return existing?.takeIf { it.origin == IrDeclarationOrigin.IR_TEMPORARY_VARIABLE } ?: ir.irTemporary(argument)
+    return existing?.takeIf { !it.isVar } ?: ir.irTemporary(argument)
 }
