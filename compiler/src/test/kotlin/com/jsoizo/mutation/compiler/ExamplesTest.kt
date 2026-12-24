@@ -39,32 +39,39 @@ class ExamplesTest {
 
 private class Example(file: File) {
     val name: String = file.nameWithoutExtension
-    val source = file.readText()
+    val source = file.readText().replace("\r\n", "\n")
     val operators = source.lineSequence().first().removePrefix("// operators: ").split(", ")
     val mutantList: File = file.resolveSibling("$name.mutants.txt")
 }
 
 /** [expected] is null if the source with the replacement does not compile. */
-private class ComparedMutant(val description: String, val expected: List<String>?, val actual: List<String>)
+private class ComparedMutant(
+    val description: String,
+    val expected: List<String>?,
+    val actual: List<String>,
+    val reachedInBaseline: Boolean,
+)
 
 private fun checkExample(example: Example, directory: File) {
     fun subdirectory(name: String) = directory.resolve(name).apply { mkdirs() }
     val listed = compile(subdirectory("listed"), jvm = example.source, operators = example.operators).manifest
     val sources = listOf(example.source) + listed.map { example.source.withReplacement(it) }
     val variants = compileVariants(subdirectory("variants"), sources)
-    val original = checkNotNull(variants.first()).run("${example.name}.kt")
+    val original = checkNotNull(variants.first()).run("${example.name}.kt").output
     assertTrue(original.none { it.startsWith(UNCAUGHT) }, "${example.name}.kt fails: ${original.takeLast(2)}")
 
     // Every operator is embedded, so that mutants that disturb each other are found
     val program = compile(subdirectory("embedded"), jvm = example.source)
     val embedded = MainFunction(program.classes, "JvmKt")
-    assertEquals(original, embedded.run("The program without a mutation"), "Output outside of a mutation run")
-    assertEquals(original, embedded.run("The baseline", mutationId = 0), "Output of the baseline")
+    assertEquals(original, embedded.run("The program without a mutation").output, "Output outside of a mutation run")
+    val baseline = embedded.run("The baseline", mutationId = 0)
+    assertEquals(original, baseline.output, "Output of the baseline")
     val ids = program.manifest.associate { (it - "id") to it.id }
     val mutants = listed.zip(variants.drop(1)) { mutant, variant ->
         val description = mutant.describe()
-        val actual = embedded.run("The mutant $description", ids.getValue(mutant - "id"))
-        ComparedMutant(description, variant?.run("The replacement of $description"), actual)
+        val id = ids.getValue(mutant - "id")
+        val expected = variant?.run("The replacement of $description")?.output
+        ComparedMutant(description, expected, embedded.run("The mutant $description", id).output, id in baseline.hits)
     }
 
     val lines = mutants.map { it.description + it.mark(original) }
@@ -73,6 +80,11 @@ private fun checkExample(example: Example, directory: File) {
     assertTrue(
         different.isEmpty(),
         "Mutants that differ from their replacement:\n" + different.joinToString("\n") { it.difference() },
+    )
+    val unreached = mutants.filter { it.expected != original && !it.reachedInBaseline }
+    assertTrue(
+        unreached.isEmpty(),
+        "Mutants that the baseline does not reach:\n" + unreached.joinToString("\n") { it.description },
     )
     assertListed(lines, example.mutantList)
 }

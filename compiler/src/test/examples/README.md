@@ -2,7 +2,7 @@
 
 Each `<name>.kt` here is a small program that shows what one or more [mutation operators](../../../../docs/mutations.md) do. `<name>.mutants.txt` lists its mutants and is generated.
 
-`ExamplesTest` replaces the source text of each mutant with its replacement, compiles the result without the plugin, and checks that the active mutant prints the same. It also compares the mutants with the list. `./gradlew :compiler:check` does this with Kotlin 2.3, 2.4, and 2.5.
+`ExamplesTest` replaces the source text of each mutant with its replacement, compiles the result without the plugin, and checks that the active mutant prints the same. The baseline run must also reach every mutant except those marked `[no effect: …]`. The test also compares the mutants with the list. `./gradlew :compiler:check` does this with Kotlin 2.3, 2.4, and 2.5.
 
 ## Add or change an example
 

@@ -42,9 +42,9 @@ internal fun compileVariants(directory: File, sources: List<String>): List<MainF
 
 internal class MainFunction(private val classes: File, private val className: String) {
     /** Runs in this process because a process for each mutant takes too long. */
-    fun run(description: String, mutationId: Int? = null): List<String> {
+    fun run(description: String, mutationId: Int? = null): ProgramRun {
+        val hits = Files.createTempDirectory(classes.toPath().parent, "hits").toFile()
         val properties = mutationId?.let {
-            val hits = Files.createTempDirectory(classes.toPath().parent, "hits")
             mapOf("KOTLIN_MUTATION_ID" to "$it", "KOTLIN_MUTATION_HITS" to "$hits")
         }.orEmpty()
         val classpath = arrayOf(classes, File(testedStdlib)).map { it.toURI().toURL() }.toTypedArray()
@@ -67,7 +67,7 @@ internal class MainFunction(private val classes: File, private val className: St
                 check(!output.stopped) {
                     "$description does not finish within $TIME_LIMIT_MILLIS ms and $MAX_OUTPUT_BYTES bytes of output"
                 }
-                output.toString().lines()
+                ProgramRun(output.toString().lines(), hits.list().orEmpty().map(String::toInt).toSet())
             } finally {
                 properties.keys.forEach(System::clearProperty)
                 System.setOut(systemOut)
