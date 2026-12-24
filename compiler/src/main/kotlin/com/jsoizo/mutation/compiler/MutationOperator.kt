@@ -182,10 +182,15 @@ internal class MutationBuilder(
     fun moveArgumentsToTemporaries(call: IrCall): List<IrVariable> = call.arguments.mapIndexed { index, argument ->
         val parameter = call.symbol.owner.parameters[index]
         val value = checkNotNull(argument)
-        // A null receiver from Java must fail only in the call, after the next argument is evaluated
-        val moved = if (parameter.kind == IrParameterKind.DispatchReceiver) value.withoutNullCheck() else value
-        // The call converts each argument to the erased type of its parameter, so a wrong value fails at the same place
-        ir.irTemporary(moved, irType = parameter.type.eraseTypeParameters()).also { call.arguments[index] = ir.irGet(it) }
+        val temporary = if (parameter.kind == IrParameterKind.DispatchReceiver) {
+            // A null receiver from Java must fail only in the call, after the next argument is evaluated.
+            // On the JVM, a protected function of another package is accessible only through the type of the subclass.
+            ir.irTemporary(value.withoutNullCheck(), irType = value.type)
+        } else {
+            // The call converts each argument to the erased type of its parameter, so a wrong value fails at the same place
+            ir.irTemporary(value, irType = parameter.type.eraseTypeParameters())
+        }
+        temporary.also { call.arguments[index] = ir.irGet(it) }
     }
 
     /** Calls [changedFunction] with the arguments of [call] instead of evaluating [current] while the mutant is active. */
