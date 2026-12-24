@@ -1,0 +1,31 @@
+37:49 ArithmeticOperator  items + item → items - item
+46:35 ArithmeticOperator  seen("money", money) * seen("factor", 2) → seen("money", money) / seen("factor", 2)
+61:49 ArithmeticOperator  date.get() + seen("period", Period.ofDays(1)) → date.get() - seen("period", Period.ofDays(1))
+65:5 UpdateOperator  unsigned++ → unsigned--
+67:5 UpdateOperator  --letter → ++letter
+69:15 UpdateOperator  money++ → money--
+71:5 AssignmentOperator  list += 2 → list -= 2
+73:5 AssignmentOperator  times[seen("index", 0)] *= 2 → times[seen("index", 0)] /= 2
+74:5 AssignmentOperator  wallet?.money += Money(1) → wallet?.money -= Money(1)
+75:5 AssignmentOperator  wallet!!.stamps -= "a" → wallet!!.stamps += "a"
+80:28 ArithmeticOperator  seen("a", 5.seconds) + seen("b", 2.seconds) → seen("a", 5.seconds) - seen("b", 2.seconds)
+81:26 ArithmeticOperator  -5.seconds → 5.seconds
+82:28 ArithmeticOperator  7u - 2u → 7u + 2u
+83:26 ArithmeticOperator  'c' + 1 → 'c' - 1
+84:24 ArithmeticOperator  listOf(1, 2) + 2 → listOf(1, 2) - 2
+85:23 ArithmeticOperator  setOf(1, 2) + 2 → setOf(1, 2) - 2
+86:25 ArithmeticOperator  listOf(1, null) + Integer.getInteger("missing") → listOf(1, null) - Integer.getInteger("missing")
+87:26 ArithmeticOperator  -(BigDecimal("6") * BigDecimal("2")) → (BigDecimal("6") * BigDecimal("2"))
+87:28 ArithmeticOperator  BigDecimal("6") * BigDecimal("2") → BigDecimal("6") / BigDecimal("2")
+88:25 ArithmeticOperator  Money(5) + Money(2) → Money(5) - Money(2)
+89:23 ArithmeticOperator  -Money(5) → Money(5)
+90:24 ArithmeticOperator  Coin(5) + Coin(2) → Coin(5) - Coin(2)
+91:26 ArithmeticOperator  Meters(5) + Meters(2) → Meters(5) - Meters(2)
+92:24 ArithmeticOperator  Bag(listOf(1, 2)) + Bag(listOf(2)) → Bag(listOf(1, 2)) - Bag(listOf(2))
+93:23 ArithmeticOperator  Bag(listOf(1, 2)) * 2 → Bag(listOf(1, 2)) / 2
+95:24 ArithmeticOperator  listOf(1, "a") * Kind<String>() → listOf(1, "a") / Kind<String>()
+99:41 ArithmeticOperator  AtomicReference<Meters>().get() + seen("m", Meters(1)) → AtomicReference<Meters>().get() - seen("m", Meters(1))  [no effect: prints the same as the original]
+100:41 ArithmeticOperator  AtomicReference<Int>().get() + seen("n", 1) → AtomicReference<Int>().get() - seen("n", 1)  [no effect: prints the same as the original]
+101:38 ArithmeticOperator  AtomicReference<Bag<Int>>().get() + seen("g", Bag(listOf(1))) → AtomicReference<Bag<Int>>().get() - seen("g", Bag(listOf(1)))  [no effect: prints the same as the original]
+102:25 ArithmeticOperator  Crate(5) + 2 → Crate(5) - 2
+103:28 ArithmeticOperator  listOf("a") + numberAsText().value → listOf("a") - numberAsText().value

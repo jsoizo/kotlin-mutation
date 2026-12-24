@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import org.gradle.api.logging.LogLevel
 import org.gradle.testfixtures.ProjectBuilder
 import java.io.File
 import kotlin.test.Test
@@ -31,9 +32,10 @@ class GradleInvocationTest {
                 "kotlin.incremental" to "true",
             )
             isOffline = true
+            logLevel = LogLevel.INFO
         }
 
-        val invocation = GradleInvocation(gradleHome, rootDir, ":shared", start)
+        val invocation = GradleInvocation(gradleHome, rootDir, ":shared", start, daemonEnabled = true)
 
         val command = assertIs<GradleCommand.Tooling>(
             invocation.commandFor(MutationTarget("desktop", MutationRuntime.JVM), output.resolve("cache"), output.resolve("run")),
@@ -50,6 +52,7 @@ class GradleInvocationTest {
                 "-Pmutation=spaces = kept",
                 "-Dmutation.example=also kept",
                 "-Dkotlin.incremental=true",
+                "-Dorg.gradle.logging.level=info",
                 "-Pmutation.worker=:shared",
                 "--offline",
                 "--project-cache-dir", output.resolve("cache").absolutePath,
@@ -65,7 +68,7 @@ class GradleInvocationTest {
         val gradleHome = File("Gradle home")
         val rootDir = File("root project")
         val start = ProjectBuilder.builder().build().gradle.startParameter
-        val invocation = GradleInvocation(gradleHome, rootDir, ":", start)
+        val invocation = GradleInvocation(gradleHome, rootDir, ":", start, daemonEnabled = true)
 
         val native = assertIs<GradleCommand.Cli>(
             invocation.commandFor(MutationTarget("host", MutationRuntime.MACOS_ARM64), File("cache"), File("run")),
@@ -83,5 +86,14 @@ class GradleInvocationTest {
                 arguments.filter { it.startsWith("-Pmutation.") },
             )
         }
+    }
+
+    @Test
+    fun usesTheCommandLineForJvmTargetsWhenTheDaemonIsDisabled() {
+        val rootDir = File("root project")
+        val start = ProjectBuilder.builder().build().gradle.startParameter
+        val invocation = GradleInvocation(File("Gradle home"), rootDir, ":", start, daemonEnabled = false)
+
+        assertIs<GradleCommand.Cli>(invocation.commandFor(MutationTarget("desktop", MutationRuntime.JVM), File("cache"), File("run")))
     }
 }

@@ -66,11 +66,13 @@ class MutationPlugin : Plugin<Project> {
         }
         val workers = if (sharesBuilds) 1 else requestedWorkers
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
+        val daemon = with(project.providers) { systemProperty("org.gradle.daemon").orElse(gradleProperty("org.gradle.daemon")) }.orNull
         val invocation = GradleInvocation(
             gradleHome = checkNotNull(project.gradle.gradleHomeDir),
             rootDir = project.rootDir,
             workerPath = project.path,
             start = project.gradle.startParameter,
+            daemonEnabled = daemon == null || daemon.toBoolean(),
         )
         val work = output.resolve("work")
         var failed = false

@@ -10,23 +10,22 @@ class IncrementMutationTest {
     lateinit var directory: File
 
     @Test
-    fun changesOnlyNumericPrimitives() {
+    fun skipsUpdatesWithoutAMatchingFunction() {
         val manifest = compile(
             directory,
             operators = listOf("increment"),
             jvm = """
                 class Version(val major: Int) { operator fun inc() = Version(major.inc()) }
-                fun others(names: MutableList<String>) {
-                    var char = 'a'
-                    char++
-                    char += 1
-                    var unsigned = 1u
-                    unsigned++
-                    var text = "a"
-                    text += 1
-                    names += "b"
+                class Log { operator fun plusAssign(line: String) = Unit; operator fun minus(line: String) = Unit }
+                fun others(names: MutableList<String>, log: Log) {
                     var version = Version(1)
                     version++
+                    var text = "a"
+                    text += 1
+                    var entries = mapOf(1 to 1)
+                    entries += 2 to 2
+                    names += "b"
+                    log += "c"
                     var number = 1
                     number = number + 1
                     number++

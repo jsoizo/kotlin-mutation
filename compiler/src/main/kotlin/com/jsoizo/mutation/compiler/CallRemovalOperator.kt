@@ -33,8 +33,21 @@ import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.types.isUnit
 import org.jetbrains.kotlin.ir.util.defaultValueForType
+import org.jetbrains.kotlin.ir.util.isBoxedArray
+import org.jetbrains.kotlin.ir.util.isPrimitiveArray
+import org.jetbrains.kotlin.ir.util.isUnsignedArray
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+
+/** The function that each notation calls. The `set` in `list[0] += 1` has the origin of `+=`, so it does not match. */
+private val assignmentFunctions = mapOf(
+    IrStatementOrigin.EQ to "set",
+    IrStatementOrigin.PLUSEQ to "plusAssign",
+    IrStatementOrigin.MINUSEQ to "minusAssign",
+    IrStatementOrigin.MULTEQ to "timesAssign",
+    IrStatementOrigin.DIVEQ to "divAssign",
+    IrStatementOrigin.PERCEQ to "remAssign",
+)
 
 internal val callRemovalOperator = MutationOperator(
     id = "call-removal",
@@ -42,10 +55,11 @@ internal val callRemovalOperator = MutationOperator(
     find = { expression -> listOfNotNull(callRemovalMutant(expression)) },
 )
 
+@OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant? {
     if (parentOf(expression)?.coercedToUnit() != null) return null
     val call = (expression.coercedToUnit() ?: expression) as? IrCall ?: return null
-    if (call.origin != null && call.origin != IrStatementOrigin.INVOKE) return null
+    if (!call.isWrittenCall() || call.symbol.owner.isArrayMember()) return null
     if (call.type.isNothing() || !isValueUnused(expression) || call.initializesOuterVariable()) return null
     if (expression.type.isValueClass() || canLeaveFunctionWithoutResult(call)) return null
     val range = rangeOf(call) ?: return null
@@ -54,6 +68,16 @@ private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant?
         ir.irIfThenElse(expression.type, select(), ir.unusedValue(expression.type), current)
     }
 }
+
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun IrCall.isWrittenCall(): Boolean = when (origin) {
+    null, IrStatementOrigin.INVOKE -> true
+    else -> symbol.owner.name.asString() == assignmentFunctions[origin]
+}
+
+/** Without `array[i++] = x`, a loop that needs `i++` could run forever. */
+private fun IrFunction.isArrayMember(): Boolean =
+    dispatchReceiverParameter?.type?.run { isBoxedArray || isPrimitiveArray() || isUnsignedArray() } == true
 
 internal fun IrElement.coercedToUnit(): IrExpression? =
     (this as? IrTypeOperatorCall)?.takeIf { it.operator == IrTypeOperator.IMPLICIT_COERCION_TO_UNIT }?.argument

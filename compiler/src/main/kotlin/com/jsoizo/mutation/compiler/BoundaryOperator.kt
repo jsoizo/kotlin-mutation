@@ -1,13 +1,11 @@
 package com.jsoizo.mutation.compiler
 
 import org.jetbrains.kotlin.ir.IrBuiltIns
-import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
-import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 
 private class Comparison(
     val origin: IrStatementOrigin,
@@ -47,15 +45,12 @@ private fun MutationContext.boundaryMutant(call: IrCall): Mutant? {
 }
 
 /** `a < b` on a non-primitive type compiles to `less(a.compareTo(b), 0)`, where both calls have the origin of `<`. */
-@OptIn(UnsafeDuringIrConstructionAPI::class)
 private fun IrCall.sourceOperands(): Pair<IrExpression, IrExpression>? {
     val left = arguments[0] ?: return null
     val right = arguments[1] ?: return null
     if (left !is IrCall || left.origin != origin) return left to right
 
-    fun argumentOf(kind: IrParameterKind) =
-        left.symbol.owner.parameters.singleOrNull { it.kind == kind }?.let { left.arguments[it] }
-    val receiver = argumentOf(IrParameterKind.ExtensionReceiver) ?: argumentOf(IrParameterKind.DispatchReceiver) ?: return null
-    val argument = argumentOf(IrParameterKind.Regular) ?: return null
+    val receiver = left.operatorReceiver() ?: return null
+    val argument = left.operatorArgument() ?: return null
     return receiver to argument
 }
