@@ -62,6 +62,11 @@ fun derived(x: String?): Int { val n = x?.length; if (n == null) return 0; retur
 fun sameValue(x: String?, y: String): Int { if (x != y) return 0; return x.length }
 fun sealedElse(x: Any): Int { val s = if (x is String) x else return 0; return s.length }
 fun printed(x: String?): String { if (x == null) return "none"; return "$x" }
+fun printedLater(x: String?): String { if (x == null) return "none"; return "<$x>" }
+fun passedToJava(x: String?): String { if (x == null) return "none"; return java.util.Objects.requireNonNull(x) }
+fun passedAsText(x: Any?): Int = if (x.isText()) textLength(x) else -2
+fun textLength(s: String?): Int = s?.length ?: -1
+fun sameEmptiness(x: String?, y: String?): Int { if (x.isNullOrEmpty() == y.isNullOrEmpty()) return 0; if (x == null) return -1; return x.length }
 fun passed(x: String?): Int { if (x == null) return 0; return listOf(x).size }
 fun nullableUse(x: String?): Boolean { if (x == null) return false; return x.isNullOrEmpty() }
 fun toNullable(x: String?): String? { if (x == null) return "none"; return x }
@@ -85,17 +90,18 @@ fun main() {
         val functions = listOf(
             ::side, ::otherSide, ::noCast, ::safeCallLength, ::stored, ::leaves, ::assigns, ::whenNull, ::whenVal, ::and, ::or,
             ::andEquals, ::required, ::nullOrEmpty, ::elvisFalse, ::elvisTrue, ::isFalse, ::safeIsTrue, ::byNotNullResult,
-            ::byBoolean, ::derived, ::printed, ::passed, ::nullableUse, ::toNullable, ::inLambda, ::afterTry,
+            ::byBoolean, ::derived, ::printed, ::printedLater, ::passedToJava, ::passed, ::nullableUse, ::toNullable,
+            ::inLambda, ::afterTry,
         )
         functions.forEachIndexed { index, function -> show("text$index $x") { function(x) } }
         show("property $x") { property(Q(x)) }
         show("sameValue $x") { sameValue(x, "abc") }
         for (a in flags) show("flag $x $a") { listOf(inner(x, a), notOr(x, a)) }
-        for (y in texts) show("bothValues $x $y") { bothValues(x, y) }
+        for (y in texts) show("bothValues $x $y") { listOf(bothValues(x, y), sameEmptiness(x, y)) }
         for (c in listOf(null, Checker())) show("bySafeCall $x ${c == null}") { bySafeCall(c, x) }
     }
     for (x in values) {
-        listOf(::twice, ::whenTypes, ::three, ::byContract).forEachIndexed { index, function -> show("any$index $x") { function(x) } }
+        listOf(::twice, ::whenTypes, ::three, ::byContract, ::passedAsText).forEachIndexed { index, function -> show("any$index $x") { function(x) } }
         if (x != null) {
             listOf(::typeSide, ::notTypeSide, ::safeCast, ::whenNotType, ::guarded, ::isTrue, ::isNotTrue, ::sealedElse, ::superType)
                 .forEachIndexed { index, function -> show("value$index $x") { function(x) } }

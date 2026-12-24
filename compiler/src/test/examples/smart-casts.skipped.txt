@@ -48,13 +48,17 @@
 61:55 ConditionalExpression  n == null → false
 62:49 ConditionalExpression  x != y → false
 63:43 ConditionalExpression  x is String → true
-65:35 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]
-68:42 ConditionalExpression  n == null → false
-69:39 ConditionalExpression  n == null → false  [could be kept: the change compiles and runs]
-71:44 ConditionalExpression  n == null → false
-72:37 ConditionalExpression  x !is String → false
-73:37 ConditionalExpression  x == null → false
-74:43 ConditionalExpression  x == null → false
-75:99 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]
-75:110 LoopJump  continue → break
-75:128 EqualityOperator  x == null → x != null
+64:39 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]
+66:44 ConditionalExpression  x == null → false
+67:38 ConditionalExpression  x.isText() → true
+69:108 ConditionalExpression  x == null → false
+70:35 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]
+73:42 ConditionalExpression  n == null → false
+74:39 ConditionalExpression  n == null → false  [could be kept: the change compiles and runs]
+76:44 ConditionalExpression  n == null → false
+77:37 ConditionalExpression  x !is String → false
+78:37 ConditionalExpression  x == null → false
+79:43 ConditionalExpression  x == null → false
+80:99 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]
+80:110 LoopJump  continue → break
+80:128 EqualityOperator  x == null → x != null
