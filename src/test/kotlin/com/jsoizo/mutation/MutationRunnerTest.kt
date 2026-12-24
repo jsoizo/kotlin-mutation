@@ -132,6 +132,32 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun ignoresRunMarkerInSearchArgumentsAndOtherEnvironmentValues() {
+        val hits = directory.resolve("hits with spaces").toPath()
+        val setting = "$HITS_ENV=$hits"
+        val grep = ProcessBuilder("grep", "-F", setting).start()
+        try {
+            val java = File(System.getProperty("java.home"), "bin/java")
+            val builder = ProcessBuilder(
+                java.path, "-cp", System.getProperty("java.class.path"), DetachedTestProcess::class.java.name,
+                detachedPid.path, "-D$setting",
+            )
+            builder.environment()["NOTE"] = "log $setting end"
+            val unrelated = builder.start()
+            try {
+                val matches = testProcesses(hits)
+                assertTrue(grep.isAlive && unrelated.isAlive)
+                assertFalse(grep.toHandle() in matches)
+                assertFalse(unrelated.toHandle() in matches)
+            } finally {
+                unrelated.destroyForcibly().waitFor()
+            }
+        } finally {
+            grep.destroyForcibly().waitFor()
+        }
+    }
+
+    @Test
     fun keepsUnrelatedProcessFromTheWorkDirectoryAfterATimeout() {
         // macOS kills copies of system binaries such as sleep, but not a copy of the JDK launcher
         val javaHome = File(System.getProperty("java.home"))

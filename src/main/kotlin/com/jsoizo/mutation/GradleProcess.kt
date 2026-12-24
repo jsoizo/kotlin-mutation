@@ -64,7 +64,7 @@ private fun terminate(process: Process, hits: Path) {
     }
 }
 
-private fun testProcesses(hits: Path): List<ProcessHandle> {
+internal fun testProcesses(hits: Path): List<ProcessHandle> {
     val setting = "$HITS_ENV=${hits.toAbsolutePath()}"
     // The environment may have been replaced, but a JVM system property stays in the arguments
     val tokens = setOf(setting, "-D$setting")
