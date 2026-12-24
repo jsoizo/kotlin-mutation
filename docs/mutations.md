@@ -300,7 +300,7 @@ Some operators skip code that another operator already changes. The sections for
 
 1. **Build:** compile the target once with all mutants included, and compile and link its tests.
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
-3. **Mutants:** for each reached mutant, run the whole test task again in a new Gradle process with that mutant active.
+3. **Mutants:** in one Gradle build, run the whole test task again for each reached mutant, with that mutant active. Each run starts new test processes.
 
 The tests need no changes. Only the tests of the same module and target are used.
 
@@ -331,7 +331,7 @@ The first matching row decides the status:
 | The time limit was exceeded | `TIMEOUT` |
 | At least one test failed | `KILLED` |
 | No test failed, but the test task did, for example because the test process crashed | `KILLED`, with a reason |
-| Gradle failed for another reason, or the test results are missing or invalid | `ERROR` |
+| The test task failed for another reason, the Gradle build stopped, or the test results are missing or invalid | `ERROR` |
 | All tests passed | `SURVIVED` |
 
 `KILLED` and `TIMEOUT` count as detected. `SURVIVED` does not fail the task. `testMutant` fails if any of the following happens:

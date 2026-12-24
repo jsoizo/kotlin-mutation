@@ -13,8 +13,6 @@ internal data class TestCase(val className: String, val name: String, val skippe
 
 internal data class TestResults(val tests: Map<TestCase, Int>, val failedTests: List<String>)
 
-internal fun deleteTestResults(directory: Path) = xmlFiles(directory).forEach { Files.delete(it) }
-
 internal fun readTestResults(directory: Path): TestResults {
     val parser = DocumentBuilderFactory.newDefaultInstance().apply {
         setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)

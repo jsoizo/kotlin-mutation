@@ -140,7 +140,7 @@ class MutationReportTest {
             row("LogicalOperator", "a ?: b → b", ReportStatus.SURVIVED, nativeStatus = "NO_COVERAGE"),
             row("LogicalOperator", "a ?: b ?: c → b", ReportStatus.KILLED, "<code>Boundary.equal</code>"),
             row("LogicalOperator", "a ?: b ?: c → c", ReportStatus.KILLED, "<code>Boundary.equal</code>"),
-            row("LogicalOperator", "a ?:\nb → b", ReportStatus.TIMEOUT, "<p>Gradle exceeded 3s</p>"),
+            row("LogicalOperator", "a ?:\nb → b", ReportStatus.TIMEOUT, "<p>tests exceeded 3s</p>"),
         )
         assertTrue(html.contains("<tbody>${rows.joinToString("")}</tbody>"))
     }

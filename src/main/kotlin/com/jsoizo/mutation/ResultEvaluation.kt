@@ -1,7 +1,7 @@
 package com.jsoizo.mutation
 
 internal fun evaluateCompletedTestRun(
-    exitCode: Int,
+    taskFailed: Boolean,
     testResults: TestResults,
     testRunFailed: Boolean,
     hits: Set<Int>,
@@ -9,12 +9,12 @@ internal fun evaluateCompletedTestRun(
 ): TestExecution {
     val (tests, failedTests) = testResults
     return when {
-        exitCode == 1 && failedTests.isNotEmpty() ->
+        taskFailed && failedTests.isNotEmpty() ->
             TestExecution.Failed(log, hits, tests, KillCause.TestFailures(failedTests))
-        exitCode == 1 && testRunFailed ->
+        taskFailed && testRunFailed ->
             TestExecution.Failed(log, hits, tests, KillCause.TestTaskFailure)
-        exitCode != 0 || failedTests.isNotEmpty() ->
-            TestExecution.Error(log, "Gradle exited with $exitCode, XML reported ${failedTests.size} failures")
+        taskFailed -> TestExecution.Error(log, "test task failed without a failure in its tests")
+        failedTests.isNotEmpty() -> TestExecution.Error(log, "test task passed, but XML reported ${failedTests.size} failures")
         tests.keys.all { it.skipped } ->
             TestExecution.Error(log, "test result XML is missing or has no executed tests")
         else -> TestExecution.Passed(log, hits, tests)
@@ -88,7 +88,7 @@ private fun joinReasons(previous: String?, next: String): String = if (previous 
 internal fun Throwable.reportMessage(): String =
     message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName.ifEmpty { javaClass.name }
 
-internal fun timeoutReason(seconds: Int): String = "Gradle exceeded ${seconds}s"
+internal fun timeoutReason(seconds: Int): String = "tests exceeded ${seconds}s"
 
 internal fun inventoryChangeReason(changed: Boolean): String? = "test inventory differs from baseline".takeIf { changed }
 

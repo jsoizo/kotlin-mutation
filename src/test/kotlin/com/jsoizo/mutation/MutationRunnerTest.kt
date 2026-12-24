@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
@@ -32,7 +33,7 @@ class MutationRunnerTest {
         assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
         assertEquals(listOf("../shared/Linked.kt"), report.skippedSources)
         assertEquals(listOf("build", "0", "1", "2"), invocations())
-        assertTrue(directory.resolve("output").resolve(requireNotNull(report.mutants[0].log)).readText().contains("ACTIVE_ID=1"))
+        assertTrue(directory.resolve("output").resolve(requireNotNull(report.mutants[0].log)).readText().contains("ran 1"))
         assertFalse(directory.resolve("output/jvm/3.log").exists())
     }
 
@@ -71,8 +72,8 @@ class MutationRunnerTest {
         val report = result.toReport()
 
         assertEquals(listOf(ReportStatus.TIMEOUT, ReportStatus.ERROR, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
-        assertEquals("Gradle exceeded 3s", report.mutants[0].reason)
-        assertEquals("Gradle exceeded 3s; expected hit for 2, found []", report.mutants[1].reason)
+        assertEquals("tests exceeded 3s", report.mutants[0].reason)
+        assertEquals("tests exceeded 3s; expected hit for 2, found []", report.mutants[1].reason)
         assertTrue(result.failed)
         assertFalse(assertIs<TargetResult.ManifestLoaded>(result).let { it.copy(mutants = it.mutants.take(1)) }.failed)
     }
@@ -103,10 +104,10 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun stopsTestProcessThatOutlivesGradleAfterATimeout() {
-        val report = runTarget(first = "detachedTest+hang+noHit", timeout = 3).toReport()
+    fun stopsTestProcessThatOutlivesAStuckBuild() {
+        val report = runTarget(first = "detachedTest+stuck+noHit", timeout = 3).toReport()
 
-        assertEquals("Gradle exceeded 3s; expected hit for 1, found []", report.mutants.first().reason)
+        assertEquals("tests exceeded 3s; expected hit for 1, found []", report.mutants.first().reason)
         val pid = directory.resolve("detached.pid").readText().toLong()
         ProcessHandle.of(pid).ifPresent { process ->
             try {
@@ -156,11 +157,30 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun reportsGradleFailuresAsErrors() {
+    fun reportsABuildThatFailsBeforeTheTestsAsAnErrorForEveryMutant() {
         val report = runTarget(first = "otherTaskFails").toReport()
 
-        assertEquals(ReportStatus.ERROR, report.mutants[0].status)
-        assertEquals("Gradle exited with 1, XML reported 0 failures", report.mutants[0].reason)
+        assertEquals(listOf(ReportStatus.ERROR, ReportStatus.ERROR, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals(List(2) { "Gradle exited with 1 before the tests finished" }, report.mutants.take(2).map { it.reason })
+        assertEquals(listOf("build", "0"), invocations())
+    }
+
+    @Test
+    fun continuesInANewBuildAfterAMutantTakesDownTheBuild() {
+        val report = runTarget(first = "buildDies").toReport()
+
+        assertEquals(listOf(ReportStatus.ERROR, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals("Gradle exited with 1 before the tests finished", report.mutants[0].reason)
+        assertEquals("jvm/build-1.log", report.mutants[0].log)
+        assertEquals(listOf("build", "0", "1", "2"), invocations())
+    }
+
+    @Test
+    fun stopsABuildThatDoesNotEndTheTestsAfterTheTimeLimit() {
+        val report = runTarget(first = "stuck", timeout = 1).toReport()
+
+        assertEquals(listOf(ReportStatus.TIMEOUT, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals("tests exceeded 1s", report.mutants[0].reason)
     }
 
     @Test
@@ -169,7 +189,7 @@ class MutationRunnerTest {
         val report = result.toReport()
 
         assertEquals(listOf(ReportStatus.KILLED, ReportStatus.ERROR, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
-        assertEquals("Gradle exited with 1, XML reported 0 failures", report.mutants[1].reason)
+        assertEquals("test task failed without a failure in its tests", report.mutants[1].reason)
         assertTrue(result.failed)
     }
 
@@ -212,7 +232,7 @@ class MutationRunnerTest {
         val report = runTarget(baseline = "hang", timeout = 1).toReport()
 
         assertEquals(ReportStatus.TIMEOUT, report.baseline?.status)
-        assertEquals("Gradle exceeded 1s", report.baseline?.reason)
+        assertEquals("tests exceeded 1s", report.baseline?.reason)
         assertMutantsBlockedByBaseline(report)
     }
 
@@ -220,7 +240,6 @@ class MutationRunnerTest {
     fun failedPreparationBlocksTestRuns() {
         val report = runTarget(build = "fail").toReport()
 
-        val log = directory.resolve("output/jvm/build.log")
         assertEquals(
             ReportManifestError(
                 "Could not load the mutation manifest because the preparation build failed.",
@@ -229,7 +248,6 @@ class MutationRunnerTest {
             report.manifestError,
         )
         assertNull(report.baseline)
-        assertTrue(log.readText().contains("ACTIVE_ID=0"))
         assertTrue(report.mutants.isEmpty())
         assertEquals(listOf("build"), invocations())
     }
@@ -274,7 +292,7 @@ class MutationRunnerTest {
 
     @Test
     fun ignoresStaleTestResults() {
-        val xml = directory.resolve("test-results/jvmTest/TEST-Stale.xml")
+        val xml = directory.resolve("mutation/runs/jvm/0/results/TEST-Stale.xml")
         xml.parentFile.mkdirs()
         xml.writeText("""<testsuite tests="1"><testcase classname="Stale" name="stale"/></testsuite>""")
         val report = runTarget(baseline = "noXml").toReport()
@@ -351,7 +369,9 @@ class MutationRunnerTest {
         timeout: Int? = 10,
     ): TargetResult {
         val java = File(System.getProperty("java.home"), "bin/java")
-        val classpath = listOf(RunnerTestProcess::class.java, Unit::class.java).joinToString(File.pathSeparator) {
+        val classpath = listOf(
+            RunnerTestProcess::class.java, TestRunFiles::class.java, Unit::class.java, Json::class.java, KSerializer::class.java,
+        ).joinToString(File.pathSeparator) {
             File(it.protectionDomain.codeSource.location.toURI()).path
         }
         val command = listOf(
@@ -359,6 +379,7 @@ class MutationRunnerTest {
         )
         return MutationRunner(
             "jvm", directory, directory.resolve("output"), command, ":shared:buildMutationTests", ":shared:jvmTest", timeout,
+            stuckTaskSeconds = 1,
         ).run()
     }
 
@@ -371,13 +392,24 @@ internal object RunnerTestProcess {
         val directory = File(args[0])
         check(System.getenv(ACTIVE_ID_ENV) == null && System.getenv(HITS_ENV) == null)
         val gradleArgs = args.drop(5)
-        val activeId = gradleArgs.single { it.startsWith("-P$ACTIVE_ID_PROPERTY=") }.substringAfter('=')
-        val hitDirectory = File(gradleArgs.single { it.startsWith("-P$HITS_PROPERTY=") }.substringAfter('='))
-        println("ACTIVE_ID=$activeId")
         when (val tasks = gradleArgs.filterNot { it.startsWith("-P") }) {
             listOf(":shared:buildMutationTests") -> build(directory, args[1])
-            listOf(":shared:jvmTest", "--rerun") ->
-                test(directory, hitDirectory, activeId, args[2 + activeId.toInt()].split('+').toSet())
+            listOf(":shared:jvmTest", "--rerun") -> {
+                fun property(name: String) = gradleArgs.single { it.startsWith("-P$name=") }.substringAfter('=')
+                val behaviors = property(IDS_PROPERTY).split(',').map { it.toInt() }.associateWith { args[2 + it].split('+').toSet() }
+                if (behaviors.values.any { "otherTaskFails" in it }) exitProcess(1)
+                behaviors.forEach { (id, behavior) ->
+                    val files = TestRunFiles(File(property(RUNS_PROPERTY)), id)
+                    files.start()
+                    val start = System.nanoTime()
+                    val result = test(directory, files, id, behavior)
+                    if ("hang" in behavior) Thread.sleep(property(LIMIT_PROPERTY).toLong() * 1000)
+                    if ("stuck" in behavior) Thread.sleep(30_000)
+                    File(property(LOGS_PROPERTY)).resolve("$id.log").writeText("ran $id")
+                    val testRunFailed = "fail" in behavior || "crash" in behavior
+                    files.finish(TestRunOutcome(result, testRunFailed, (System.nanoTime() - start) / 1_000_000))
+                }
+            }
             else -> error("Unexpected tasks: $tasks")
         }
     }
@@ -409,22 +441,22 @@ internal object RunnerTestProcess {
         )
     }
 
-    private fun test(directory: File, hitDirectory: File, activeId: String, behavior: Set<String>) {
-        directory.resolve("invocations.txt").appendText("$activeId\n")
+    private fun test(directory: File, files: TestRunFiles, id: Int, behavior: Set<String>): TestTaskResult {
+        directory.resolve("invocations.txt").appendText("$id\n")
         val hits = when {
             "noHit" in behavior -> emptyList()
-            activeId == "0" -> listOf("1", "2")
+            id == BASELINE_ID -> listOf("1", "2")
             "wrongHit" in behavior -> listOf("3")
-            else -> listOf(activeId)
+            else -> listOf("$id")
         }
-        hits.forEach { hitDirectory.resolve(it).createNewFile() }
+        hits.forEach { files.hits.resolve(it).createNewFile() }
         if ("editSource" in behavior) {
             val manifest = directory.resolve("mutation/jvm.json")
             manifest.writeText(manifest.readText().replace("a < b", "b < a"))
         }
         if ("deleteManifest" in behavior) directory.resolve("mutation/jvm.json").delete()
         if ("detachedTest" in behavior) startDetachedTest(directory)
-        if ("hang" in behavior) Thread.sleep(30_000)
+        if ("buildDies" in behavior) exitProcess(1)
 
         val failed = "fail" in behavior
         val crashed = "crash" in behavior
@@ -440,18 +472,15 @@ internal object RunnerTestProcess {
                 <system-out>MUTATION_HIT 3</system-out>
             </testsuite>"""
         if ("noXml" !in behavior) {
-            val xml = directory.resolve("test-results/jvmTest/TEST-Boundary.xml")
+            val xml = files.results.resolve("TEST-Boundary.xml")
             xml.parentFile.mkdirs()
             xml.writeText(if ("brokenXml" in behavior) document.removeSuffix("</testsuite>") else document)
         }
-        if (failed || crashed) directory.resolve("mutation/jvm-test-run-failed").createNewFile()
-        val failedTask = when {
-            failed || crashed || "postTestFails" in behavior -> ":shared:jvmTest"
-            "otherTaskFails" in behavior -> ":shared:compileKotlinJvm"
-            else -> return
+        return when {
+            "hang" in behavior -> TestTaskResult.TIMED_OUT
+            failed || crashed || "postTestFails" in behavior -> TestTaskResult.FAILED
+            else -> TestTaskResult.PASSED
         }
-        println("Execution failed for task '$failedTask'.")
-        exitProcess(1)
     }
 
     private fun startDetachedTest(directory: File) {

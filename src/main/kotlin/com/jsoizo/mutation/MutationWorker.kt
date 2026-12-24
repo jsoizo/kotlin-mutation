@@ -1,20 +1,10 @@
 package com.jsoizo.mutation
 
-import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.AbstractTestTask
-import org.gradle.api.tasks.testing.Test
-import org.gradle.api.tasks.testing.TestDescriptor
-import org.gradle.api.tasks.testing.TestListener
-import org.gradle.api.tasks.testing.TestResult
-import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
-import org.jetbrains.kotlin.gradle.internal.testing.KotlinTestRunnerListener
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
-import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
-
-internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
 
 internal fun configureWorker(project: Project) {
     val compilerJar = compilerResource(project.getKotlinPluginVersion())
@@ -50,65 +40,20 @@ internal fun configureWorker(project: Project) {
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
         )
     }
-    project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java).configure { task ->
-        task.reports.junitXml.required.set(true)
-        task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
-        task.ignoreFailures = false
-        val failureRecorder = TestRunFailureRecorder(testRunFailureFile(work, target))
-        task.addTestListener(failureRecorder)
-        val environment = mapOf(
-            ACTIVE_ID_ENV to project.providers.gradleProperty(ACTIVE_ID_PROPERTY).get(),
-            HITS_ENV to project.providers.gradleProperty(HITS_PROPERTY).get(),
+    project.providers.gradleProperty(IDS_PROPERTY).orNull?.let { ids ->
+        val request = TestRequest(
+            ids = ids.split(',').map(String::toInt),
+            limitSeconds = project.providers.gradleProperty(LIMIT_PROPERTY).get().toLong(),
+            runs = File(project.providers.gradleProperty(RUNS_PROPERTY).get()),
+            logs = File(project.providers.gradleProperty(LOGS_PROPERTY).get()),
         )
-        task.inputs.properties(environment)
-        when (task) {
-            is Test -> {
-                task.environment(environment)
-                // Unlike the environment, these survive a doFirst action that calls setEnvironment
-                task.jvmArgumentProviders.add(
-                    CommandLineArgumentProvider { environment.map { (key, value) -> "-D$key=$value" } },
-                )
-            }
-            is KotlinNativeTest -> {
-                environment.forEach { (key, value) -> task.environment(key, value) }
-                task.addRunListener(failureRecorder)
-                task.doLast {
-                    if (environment.any { (key, value) -> task.environment[key] != value }) {
-                        throw GradleException(
-                            "The environment of ${task.path} was replaced, so the tests ran without the mutation settings. " +
-                                "Add variables with environment(name, value) instead of replacing the whole environment.",
-                        )
-                    }
-                }
-            }
-            else -> throw GradleException("Unsupported test task: ${task.path}")
-        }
+        val task = project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java)
+        // Build scripts can add actions to the task until the task graph is ready
+        project.gradle.taskGraph.whenReady { RepeatedTestTask(task.get(), request).install() }
     }
     project.tasks.register(BUILD_TASK) { task ->
         // Mapping the provider instead would also depend on the test task itself
         task.dependsOn(project.tasks.named(mutationTarget.testTask).get().taskDependencies)
-    }
-}
-
-private class TestRunFailureRecorder(private val marker: File) : TestListener, KotlinTestRunnerListener {
-    override fun beforeSuite(suite: TestDescriptor) {
-        // A timed-out run that is still being cancelled can record its failure after the runner has cleared the marker
-        if (suite.parent == null) marker.delete()
-    }
-
-    override fun beforeTest(testDescriptor: TestDescriptor) = Unit
-    override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) = Unit
-
-    override fun afterSuite(suite: TestDescriptor, result: TestResult) {
-        if (suite.parent == null && result.resultType == TestResult.ResultType.FAILURE) record()
-    }
-
-    // On Kotlin/Native, the root suite succeeds if the process crashes outside a test, such as in @AfterClass
-    override fun runningFailure(failure: Error) = record()
-
-    private fun record() {
-        marker.parentFile.mkdirs()
-        marker.createNewFile()
     }
 }
 

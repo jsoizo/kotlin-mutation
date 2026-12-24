@@ -5,6 +5,10 @@ import java.io.File
 
 internal const val WORKER_PROPERTY = "mutation.worker"
 internal const val TARGET_PROPERTY = "mutation.target"
+internal const val IDS_PROPERTY = "mutation.ids"
+internal const val LIMIT_PROPERTY = "mutation.limitSeconds"
+internal const val RUNS_PROPERTY = "mutation.runs"
+internal const val LOGS_PROPERTY = "mutation.logs"
 
 internal class GradleInvocation(
     gradleHome: File,

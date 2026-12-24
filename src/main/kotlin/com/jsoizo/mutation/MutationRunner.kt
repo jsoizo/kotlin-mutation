@@ -8,25 +8,26 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import kotlin.math.ceil
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
-import kotlin.time.measureTimedValue
 
 private const val BASELINE_TIMEOUT_SECONDS = 180
+private const val STUCK_TASK_SECONDS = 30
 
 internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
 
 internal class MutationRunner(
-    target: String,
+    private val target: String,
     private val instrumentedBuild: File,
     private val output: File,
     private val gradleCommand: List<String>,
     private val buildTaskPath: String,
     private val testTaskPath: String,
     private val fixedTimeoutSeconds: Int?,
+    private val stuckTaskSeconds: Int = STUCK_TASK_SECONDS,
 ) {
     private val manifestFile = instrumentedBuild.resolve("mutation/$target.json").toPath()
-    private val resultsDirectory = instrumentedBuild.resolve("test-results/${target}Test").toPath()
-    private val testRunFailure = testRunFailureFile(instrumentedBuild, target).toPath()
+    private val runs = instrumentedBuild.resolve("mutation/runs/$target")
     private val logDirectory = output.resolve(target)
 
     fun run(): TargetResult {
@@ -56,20 +57,22 @@ internal class MutationRunner(
             false
         }
 
-        val (baselineRun, baselineDuration) = measureTimedValue {
-            runTests(activeId = 0, timeoutSeconds = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS)
+        val baselineRun = runTests(listOf(BASELINE_ID), fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS).getValue(BASELINE_ID)
+        val baseline = evaluateBaseline(baselineRun.execution, sites.mapTo(mutableSetOf()) { it.id }, sitesUnchanged())
+        if (baseline !is BaselineResult.Passed) {
+            val verdict = MutationVerdict.Error("baseline did not pass")
+            return TargetResult.ManifestLoaded(baseline, sites.map { MutantResult(it, verdict) }, manifest.skippedSources)
         }
-        val mutantTimeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
-        val baseline = evaluateBaseline(baselineRun, sites.mapTo(mutableSetOf()) { it.id }, sitesUnchanged())
+
+        val mutantRuns = runTests(
+            sites.map { it.id }.filter { it in baseline.hits },
+            fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineRun.duration),
+        )
+        val unchanged = sitesUnchanged()
         val outcomes = sites.map { site ->
-            val verdict = when {
-                baseline !is BaselineResult.Passed -> MutationVerdict.Error("baseline did not pass")
-                site.id !in baseline.hits -> MutationVerdict.NoCoverage
-                else -> {
-                    val run = runTests(site.id, mutantTimeout)
-                    evaluateMutant(run, baseline, site.id, sitesUnchanged())
-                }
-            }
+            val run = mutantRuns[site.id]
+            val verdict =
+                if (run == null) MutationVerdict.NoCoverage else evaluateMutant(run.execution, baseline, site.id, unchanged)
             MutantResult(site, verdict)
         }
         return TargetResult.ManifestLoaded(baseline, outcomes, manifest.skippedSources)
@@ -81,26 +84,73 @@ internal class MutationRunner(
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
     private fun prepare(log: File): String? = try {
-        val exitCode = runGradle(gradleCommand + buildTaskPath, instrumentedBuild, log, 0, null).exitCode
+        val exitCode = runGradle(gradleCommand + buildTaskPath, instrumentedBuild, log)
         if (exitCode == 0) null else "Gradle exited with $exitCode"
     } catch (error: IOException) {
         error.reportMessage()
     }
 
-    private fun runTests(activeId: Int, timeoutSeconds: Int): TestExecution {
-        val log = logDirectory.resolve("$activeId.log")
-        return try {
-            deleteTestResults(resultsDirectory)
-            Files.deleteIfExists(testRunFailure)
-            val (exitCode, hits) =
-                runGradle(gradleCommand + listOf(testTaskPath, "--rerun"), instrumentedBuild, log, activeId, timeoutSeconds)
-            if (exitCode == null) return TestExecution.Timeout(reportPath(log), hits, timeoutSeconds)
+    private tailrec fun runTests(
+        ids: List<Int>,
+        limitSeconds: Int,
+        completed: Map<Int, TestRun> = emptyMap(),
+    ): Map<Int, TestRun> {
+        if (ids.isEmpty()) return completed
+        runs.deleteRecursively()
+        val log = logDirectory.resolve("build-${ids.first()}.log")
+        val failure = runTestBuild(ids, limitSeconds, log)
+        val (finished, unfinished) = ids.partition { files(it).outcome() != null }
+        // One mutant can take down the whole build, so the next build continues without it
+        val interrupted = unfinished.filter { files(it).startedMillis() != null }
+        val stopped = if (interrupted.isEmpty() && failure != null) unfinished else interrupted
+        val stoppedRuns = stopped.associateWith { id ->
+            val execution = if (failure == null) {
+                TestExecution.Timeout(reportPath(log), files(id).reachedMutants(), limitSeconds)
+            } else {
+                TestExecution.Error(reportPath(log), failure)
+            }
+            TestRun(execution, Duration.ZERO)
+        }
+        val finishedRuns = finished.associateWith { readRun(it, limitSeconds) }
+        return runTests(unfinished - stopped.toSet(), limitSeconds, completed + finishedRuns + stoppedRuns)
+    }
 
-            val testResults = readTestResults(resultsDirectory)
-            evaluateCompletedTestRun(exitCode, testResults, Files.exists(testRunFailure), hits, reportPath(log))
-        } catch (error: Exception) {
-            if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
-            TestExecution.Error(reportPath(log), error.reportMessage())
+    /** Returns why the build ended before it finished every run, or null if it got stuck and was stopped. */
+    private fun runTestBuild(ids: List<Int>, limitSeconds: Int, log: File): String? {
+        val command = gradleCommand + listOf(
+            testTaskPath, "--rerun", "-P$IDS_PROPERTY=${ids.joinToString(",")}", "-P$LIMIT_PROPERTY=$limitSeconds",
+            "-P$RUNS_PROPERTY=${runs.absolutePath}", "-P$LOGS_PROPERTY=${logDirectory.absolutePath}",
+        )
+        return try {
+            val exitCode = runGradle(command, instrumentedBuild, log) {
+                val latestAllowedStart = System.currentTimeMillis() - (limitSeconds + stuckTaskSeconds) * 1000L
+                ids.any { id -> files(id).outcome() == null && files(id).startedMillis()?.let { it < latestAllowedStart } == true }
+            }
+            exitCode?.let { "Gradle exited with $it before the tests finished" }
+        } catch (error: IOException) {
+            error.reportMessage()
         }
     }
+
+    private fun files(id: Int) = TestRunFiles(runs, id)
+
+    private fun readRun(id: Int, limitSeconds: Int): TestRun {
+        val log = reportPath(logDirectory.resolve("$id.log"))
+        val outcome = checkNotNull(files(id).outcome())
+        val hits = files(id).reachedMutants()
+        val execution = if (outcome.result == TestTaskResult.TIMED_OUT) {
+            TestExecution.Timeout(log, hits, limitSeconds)
+        } else {
+            try {
+                val testResults = readTestResults(files(id).results.toPath())
+                evaluateCompletedTestRun(outcome.result == TestTaskResult.FAILED, testResults, outcome.testRunFailed, hits, log)
+            } catch (error: Exception) {
+                if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
+                TestExecution.Error(log, error.reportMessage())
+            }
+        }
+        return TestRun(execution, outcome.millis.milliseconds)
+    }
 }
+
+private data class TestRun(val execution: TestExecution, val duration: Duration)

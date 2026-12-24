@@ -85,20 +85,20 @@ Each row in `report.html` represents one mutation, showing its location, source 
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
 | `NO_COVERAGE` | The baseline run never reached a state where the mutation could change the result. For example, replacing a condition with `false` has no coverage if the condition was never true, and `a ?: b` and `a?.b` have none if `a` was always `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
-| `ERROR` | The baseline did not pass, Gradle failed (for example, in a `doLast` action after the tests passed), the mutation sites changed during the run, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
+| `ERROR` | The baseline did not pass, the Gradle build or the test task failed for another reason than the tests (for example, in a `doLast` action after the tests passed), the mutation sites changed during the run, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
 | `TIMEOUT` | The run reached the mutation and exceeded the time limit (for example, an infinite loop). Counts as detected. If the baseline exceeds its time limit, its status is `TIMEOUT` and the task fails. |
 
 If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `SURVIVED` and `TIMEOUT` mutations do not fail the build.
 
 ### Time limits
 
-For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation.
+For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation. All mutations of a target are tested in one Gradle build, which repeats the test task, including its `doFirst` and `doLast` actions. Tasks that the test task depends on run once per build, not once per mutation.
 
-| Gradle run | Default time limit |
+| Step | Default time limit |
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
-| Baseline | 180 seconds |
-| Each mutation | 3 × baseline duration + 10 seconds |
+| Baseline test run | 180 seconds |
+| Test run of each mutation | 3 × baseline duration + 10 seconds |
 
 To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit.
 

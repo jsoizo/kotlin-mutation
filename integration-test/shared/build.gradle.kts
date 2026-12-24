@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.mutation)
@@ -34,6 +36,8 @@ tasks.named<Test>("jvmTest") {
                 check(baselineCompleted.createNewFile()) { "Fixture post-test action failed ($postTestRun)" }
             }
         }
+        // Shorter than the mutation time limit, so it would stop the runs of the later mutants
+        "timeout" -> timeout = Duration.ofSeconds(15)
         "cross-target" -> dependsOn("compileKotlinMacosArm64")
     }
 }

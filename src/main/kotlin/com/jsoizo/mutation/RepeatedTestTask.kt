@@ -1,0 +1,142 @@
+package com.jsoizo.mutation
+
+import org.gradle.api.Action
+import org.gradle.api.GradleException
+import org.gradle.api.Task
+import org.gradle.api.logging.StandardOutputListener
+import org.gradle.api.tasks.testing.AbstractTestTask
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestListener
+import org.gradle.api.tasks.testing.TestResult
+import org.gradle.process.CommandLineArgumentProvider
+import org.jetbrains.kotlin.gradle.internal.testing.KotlinTestRunnerListener
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
+import java.io.File
+import java.io.PrintWriter
+import java.nio.file.Files
+import java.time.Duration
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.measureTimedValue
+
+internal const val ACTIVE_ID_ENV = "KOTLIN_MUTATION_ID"
+internal const val HITS_ENV = "KOTLIN_MUTATION_HITS"
+
+internal data class TestRequest(val ids: List<Int>, val limitSeconds: Long, val runs: File, val logs: File)
+
+/** Runs the actions of [task] once per requested mutant, because starting a Gradle build for each one is slow. */
+internal class RepeatedTestTask(private val task: AbstractTestTask, private val request: TestRequest) {
+    private var environment = emptyMap<String, String>()
+    private val failures = TestRunFailureRecorder()
+
+    // Gradle does not allow a different location for each run
+    private val results = request.runs.resolve("results")
+
+    @Volatile
+    private var log: PrintWriter? = null
+
+    fun install() {
+        task.reports.junitXml.required.set(true)
+        task.reports.junitXml.outputLocation.set(results)
+        task.ignoreFailures = false
+        // It would limit all runs together
+        task.timeout.set(null as Duration?)
+        task.addTestListener(failures)
+        when (task) {
+            // Unlike the environment, these survive a doFirst action that calls setEnvironment
+            is Test -> task.jvmArgumentProviders.add(
+                CommandLineArgumentProvider { environment.map { (key, value) -> "-D$key=$value" } },
+            )
+            is KotlinNativeTest -> task.addRunListener(failures)
+            else -> throw GradleException("Unsupported test task: ${task.path}")
+        }
+        val listener = StandardOutputListener { log?.append(it) }
+        task.logging.addStandardOutputListener(listener)
+        task.logging.addStandardErrorListener(listener)
+        val actions = task.actions.toList()
+        task.actions = listOf(Action<Task> { request.ids.forEach { run(it, actions) } })
+    }
+
+    private fun run(id: Int, actions: List<Action<in Task>>) {
+        val files = TestRunFiles(request.runs, id)
+        files.start()
+        results.deleteRecursively()
+        setEnvironment(mapOf(ACTIVE_ID_ENV to "$id", HITS_ENV to files.hits.absolutePath))
+        failures.recorded = false
+        request.logs.resolve("$id.log").printWriter().use { writer ->
+            log = writer
+            val timedOut = AtomicBoolean()
+            val (failure, duration) = measureTimedValue {
+                stopTestsAfterLimit(timedOut) {
+                    runCatching {
+                        actions.forEach { it.execute(task) }
+                        checkEnvironment()
+                    }.exceptionOrNull()
+                }
+            }
+            log = null
+            failure?.let { generateSequence(it, Throwable::cause).forEach(writer::println) }
+            if (results.exists()) Files.move(results.toPath(), files.results.toPath())
+            val result = when {
+                timedOut.get() -> TestTaskResult.TIMED_OUT
+                failure != null -> TestTaskResult.FAILED
+                else -> TestTaskResult.PASSED
+            }
+            files.finish(TestRunOutcome(result, failures.recorded, duration.inWholeMilliseconds))
+        }
+    }
+
+    private fun setEnvironment(variables: Map<String, String>) {
+        environment = variables
+        when (task) {
+            is Test -> task.environment(variables)
+            is KotlinNativeTest -> variables.forEach { (key, value) -> task.environment(key, value) }
+        }
+    }
+
+    private fun checkEnvironment() {
+        if (task is KotlinNativeTest && environment.any { (key, value) -> task.environment[key] != value }) {
+            throw GradleException(
+                "The environment of ${task.path} was replaced, so the tests ran without the mutation settings. " +
+                    "Add variables with environment(name, value) instead of replacing the whole environment.",
+            )
+        }
+    }
+
+    private fun <T> stopTestsAfterLimit(timedOut: AtomicBoolean, block: () -> T): T {
+        val existing = childProcesses().map { it.pid() }.toSet()
+        val watchdog = Executors.newSingleThreadScheduledExecutor()
+        // A test task can start another process after one was stopped, for example to retry
+        watchdog.scheduleWithFixedDelay({
+            timedOut.set(true)
+            childProcesses().filter { it.pid() !in existing }.forEach { it.destroyForcibly() }
+        }, request.limitSeconds, 1, TimeUnit.SECONDS)
+        try {
+            return block()
+        } finally {
+            watchdog.shutdownNow()
+        }
+    }
+}
+
+private fun childProcesses(): List<ProcessHandle> = ProcessHandle.current().descendants().use { it.toList() }
+
+private class TestRunFailureRecorder : TestListener, KotlinTestRunnerListener {
+    @Volatile
+    var recorded = false
+
+    override fun beforeSuite(suite: TestDescriptor) = Unit
+    override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+    override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) = Unit
+
+    override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+        if (suite.parent == null && result.resultType == TestResult.ResultType.FAILURE) recorded = true
+    }
+
+    // On Kotlin/Native, the root suite succeeds if the process crashes outside a test, such as in @AfterClass
+    override fun runningFailure(failure: Error) {
+        recorded = true
+    }
+}

@@ -13,11 +13,11 @@ class ResultEvaluationTest {
     fun observedTestFailuresTakePrecedenceOverTheTestRunFailure() {
         assertEquals(
             TestExecution.Failed(log, setOf(1), tests, KillCause.TestFailures(failedTests)),
-            evaluateCompletedTestRun(1, TestResults(tests, failedTests), true, setOf(1), log),
+            evaluateCompletedTestRun(true, TestResults(tests, failedTests), true, setOf(1), log),
         )
         assertEquals(
-            TestExecution.Error(log, "Gradle exited with 0, XML reported 1 failures"),
-            evaluateCompletedTestRun(0, TestResults(tests, failedTests), false, setOf(1), log),
+            TestExecution.Error(log, "test task passed, but XML reported 1 failures"),
+            evaluateCompletedTestRun(false, TestResults(tests, failedTests), false, setOf(1), log),
         )
     }
 
@@ -43,7 +43,7 @@ class ResultEvaluationTest {
 
         assertEquals(MutationVerdict.Timeout(log, 4), evaluateMutant(reached, baseline, 1, sitesUnchanged = true))
         assertEquals(
-            MutationVerdict.Error("Gradle exceeded 4s; expected hit for 1, found []; mutation sites changed after the baseline", log),
+            MutationVerdict.Error("tests exceeded 4s; expected hit for 1, found []; mutation sites changed after the baseline", log),
             evaluateMutant(unreached, baseline, 1, sitesUnchanged = false),
         )
     }
