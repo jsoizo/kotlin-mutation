@@ -100,9 +100,10 @@ A test class that takes longer than starting another test run is skipped at firs
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
 | Baseline | 180 seconds |
-| Each run for a mutation | 3 × the duration of the same run without mutations + 10 seconds |
+| Each run for a mutation, until it reaches the mutation | 180 seconds |
+| Each run for a mutation, after it reached the mutation | 3 × the duration of the same run without mutations + 10 seconds |
 
-To set a fixed limit for each of these test runs, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit. If the limit ends before a run reaches the mutation, for example because Gradle had to start a new daemon, the plugin repeats the run once with at least the limit of the baseline.
+To set a fixed limit for each of these test runs, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit.
 
 ### Use more CPU cores
 

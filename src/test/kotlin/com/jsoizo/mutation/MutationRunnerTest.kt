@@ -80,11 +80,10 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun triesAgainWhenTheTimeLimitEndsBeforeTheMutantIsReached() {
-        val report = runTarget(first = "startsLate+fail", timeout = 3).toReport()
+    fun startsTheTimeLimitWhenTheMutantIsReached() {
+        val report = runTarget(first = "startsLate+fail", second = "startsLate", timeout = null).toReport()
 
         assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
-        assertEquals(listOf("build", "0", "1", "1", "2"), invocations())
     }
 
     @Test
@@ -529,7 +528,7 @@ internal object RunnerTestProcess {
     ) {
         val excluded = files.excludedTests.readText()
         directory.resolve("invocations.txt").appendText(if (excluded.isEmpty()) "$activeId\n" else "$activeId -$excluded\n")
-        if ("startsLate" in behavior && directory.resolve("started-late").createNewFile()) Thread.sleep(30_000)
+        if ("startsLate" in behavior) Thread.sleep(15_000)
         val hits = when {
             "noHit" in behavior -> emptyList()
             activeId == "0" -> listOf("1", "2")

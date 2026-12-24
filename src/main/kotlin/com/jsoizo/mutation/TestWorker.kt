@@ -16,7 +16,7 @@ internal class TestRunFiles(directory: File) {
     val htmlReport = directory.resolve("html-report")
 }
 
-internal data class TestPart(val excludedTests: Set<String>, val timeoutSeconds: Int)
+internal data class TestPart(val excludedTests: Set<String>, val limit: TimeLimit)
 
 internal data class TestRun(val execution: TestExecution, val duration: Duration, val classDurations: Map<String, Duration>)
 
@@ -49,9 +49,10 @@ internal class TestWorker(
                 Files.createDirectories(files.excludedTests.parentFile.toPath())
                 files.excludedTests.writeText(part.excludedTests.joinToString("\n"))
                 val (exitCode, hits) =
-                    runGradle(command, listOf(testTaskPath, "--rerun"), logFile, activeId, part.timeoutSeconds)
+                    runGradle(command, listOf(testTaskPath, "--rerun"), logFile, activeId, part.limit)
                 if (exitCode == null) {
-                    TestExecution.Timeout(log, hits, part.timeoutSeconds) to emptyMap()
+                    val exceeded = with(part.limit) { if (activeId in hits) secondsAfterwards else secondsToReachMutant }
+                    TestExecution.Timeout(log, hits, exceeded) to emptyMap()
                 } else {
                     val results = readTestResults(files.results.toPath())
                     evaluateCompletedTestRun(exitCode, results, files.failure.exists(), hits, log) to results.classDurations

@@ -92,7 +92,8 @@ internal class MutationRunner(
         }
 
         val baselineTimeout = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
-        val (allTestRuns, baseline) = runBaseline(listOf(TestPart(emptySet(), baselineTimeout)), "$BASELINE_ID")
+        val baselineLimit = TimeLimit(baselineTimeout, baselineTimeout)
+        val (allTestRuns, baseline) = runBaseline(listOf(TestPart(emptySet(), baselineLimit)), "$BASELINE_ID")
         if (baseline !is BaselineResult.Passed) {
             val verdict = MutationVerdict.Error("baseline did not pass")
             return TargetResult.ManifestLoaded(baseline, sites.map { MutantResult(it, verdict) }, manifest.skippedSources)
@@ -105,27 +106,19 @@ internal class MutationRunner(
         val splitRuns = if (slowTests.isEmpty()) {
             null
         } else {
-            val (runs, splitBaseline) = runBaseline(slowTestsLast.map { TestPart(it, baselineTimeout) }, "$BASELINE_ID-split")
+            val (runs, splitBaseline) = runBaseline(slowTestsLast.map { TestPart(it, baselineLimit) }, "$BASELINE_ID-split")
             // Tests can depend on each other or ignore the filter
             runs.takeIf { splitBaseline is BaselineResult.Passed && splitBaseline.tests == baseline.tests }
         }
         val parts = (if (splitRuns == null) listOf(emptySet()) else slowTestsLast).mapIndexed { index, excluded ->
             val slowest = (splitRuns ?: allTestRuns).maxOf { it[index].duration }
-            TestPart(excluded, fixedTimeoutSeconds ?: mutantTimeoutSeconds(slowest))
-        }
-
-        fun runMutant(worker: TestWorker, id: Int): List<TestRun> {
-            val runs = worker.run(id, parts)
-            val last = runs.last().execution
-            if (last !is TestExecution.Timeout || id in last.hits) return runs
-            // When memory is low, Gradle stops idle daemons, and starting a new one can use up the time limit
-            return worker.run(id, parts.map { it.copy(timeoutSeconds = maxOf(it.timeoutSeconds, baselineTimeout)) })
+            TestPart(excluded, TimeLimit(baselineTimeout, fixedTimeoutSeconds ?: mutantTimeoutSeconds(slowest)))
         }
 
         val queue = ConcurrentLinkedQueue(covered)
         val verdicts = inParallel(workers) { _, worker ->
             generateSequence { queue.poll() }.associateWith { id ->
-                evaluateMutant(combine(runMutant(worker, id)), baseline, id, sitesUnchanged(), parts.first().excludedTests)
+                evaluateMutant(combine(worker.run(id, parts)), baseline, id, sitesUnchanged(), parts.first().excludedTests)
             }
         }.fold(emptyMap<Int, MutationVerdict>()) { all, part -> all + part }
         val outcomes = sites.map { MutantResult(it, verdicts[it.id] ?: MutationVerdict.NoCoverage) }

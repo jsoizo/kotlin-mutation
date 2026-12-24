@@ -15,6 +15,10 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 internal const val ACTIVE_ID_PROPERTY = "mutation.activeId"
 internal const val HITS_PROPERTY = "mutation.hits"
@@ -26,24 +30,28 @@ private val mutationEnvironment = setOf(ACTIVE_ID_ENV, HITS_ENV)
 
 internal data class GradleRun(val exitCode: Int?, val hits: Set<Int>)
 
+/** Only a mutant that was reached can cause an endless run, and starting Gradle can take much longer than usual. */
+internal data class TimeLimit(val secondsToReachMutant: Int, val secondsAfterwards: Int)
+
 internal fun runGradle(
     command: GradleCommand,
     tasks: List<String>,
     log: File,
     activeId: Int,
-    timeoutSeconds: Int?,
+    limit: TimeLimit?,
 ): GradleRun {
     val hits = log.resolveSibling("hits-${UUID.randomUUID()}").toPath()
     try {
         Files.createDirectories(hits)
+        val deadline = limit?.let { Deadline(it, hits.resolve("$activeId")) }
         val arguments = tasks + listOf("-P$ACTIVE_ID_PROPERTY=$activeId", "-P$HITS_PROPERTY=${hits.toAbsolutePath()}")
         val exitCode = when (command) {
             is GradleCommand.Cli -> {
                 val builder = ProcessBuilder(command.command + arguments).redirectErrorStream(true).redirectOutput(log)
                 builder.environment().keys.removeAll(mutationEnvironment)
-                awaitExit(builder.start(), hits, timeoutSeconds)
+                awaitExit(builder.start(), hits, deadline)
             }
-            is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, timeoutSeconds)
+            is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, deadline)
         }
         val reached = Files.newDirectoryStream(hits).use { paths ->
             paths.map { it.fileName.toString().toInt() }.toSet()
@@ -54,12 +62,27 @@ internal fun runGradle(
     }
 }
 
+private class Deadline(private val limit: TimeLimit, private val hit: Path) {
+    private val start = TimeSource.Monotonic.markNow()
+
+    /** Calls [isFinished], which waits for the given time, until it returns `true` or the time is over. */
+    fun await(isFinished: (Duration) -> Boolean): Boolean {
+        var reached: TimeSource.Monotonic.ValueTimeMark? = null
+        while (!isFinished(100.milliseconds)) {
+            if (reached == null && Files.exists(hit)) reached = TimeSource.Monotonic.markNow()
+            val end = reached?.plus(limit.secondsAfterwards.seconds) ?: (start + limit.secondsToReachMutant.seconds)
+            if (end.hasPassedNow()) return false
+        }
+        return true
+    }
+}
+
 private fun runToolingBuild(
     command: GradleCommand.Tooling,
     arguments: List<String>,
     log: File,
     hits: Path,
-    timeoutSeconds: Int?,
+    deadline: Deadline?,
 ): Int? = log.outputStream().use { output ->
     val connection = try {
         GradleConnector.newConnector().useInstallation(command.gradleHome).forProjectDirectory(command.rootDir).connect()
@@ -101,10 +124,11 @@ private fun runToolingBuild(
         started = true
 
         val failure = try {
-            if (timeoutSeconds == null) finished.get() else finished.get(timeoutSeconds.toLong(), TimeUnit.SECONDS)
-        } catch (_: TimeoutException) {
-            cancelBuild()
-            return null
+            if (deadline?.await { finished.isDoneWithin(it) } == false) {
+                cancelBuild()
+                return null
+            }
+            finished.get()
         } catch (interrupted: InterruptedException) {
             try {
                 cancelBuild()
@@ -128,14 +152,19 @@ private fun runToolingBuild(
     }
 }
 
-private fun awaitExit(process: Process, hits: Path, timeoutSeconds: Int?): Int? = try {
-    when {
-        timeoutSeconds == null -> process.waitFor()
-        process.waitFor(timeoutSeconds.toLong(), TimeUnit.SECONDS) -> process.exitValue()
-        else -> {
-            terminate(process, hits)
-            null
-        }
+private fun CompletableFuture<*>.isDoneWithin(duration: Duration): Boolean = try {
+    get(duration.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+    true
+} catch (_: TimeoutException) {
+    false
+}
+
+private fun awaitExit(process: Process, hits: Path, deadline: Deadline?): Int? = try {
+    if (deadline?.await { process.waitFor(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) } == false) {
+        terminate(process, hits)
+        null
+    } else {
+        process.waitFor()
     }
 } catch (interrupted: InterruptedException) {
     terminate(process, hits)
