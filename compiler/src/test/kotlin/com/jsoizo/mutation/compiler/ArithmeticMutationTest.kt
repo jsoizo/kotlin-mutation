@@ -125,4 +125,42 @@ class ArithmeticMutationTest {
             manifest.changes(),
         )
     }
+
+    @Test
+    fun callsProtectedOperatorsOfAnotherPackage() {
+        val program = compile(
+            directory,
+            operators = listOf("arithmetic"),
+            common = """
+                package base
+                open class Amount(val value: Int) {
+                    operator fun plus(other: Int) = value.plus(other)
+                    protected operator fun minus(other: Int) = value.minus(other)
+                    protected operator fun times(other: Int) = value.times(other)
+                    protected operator fun div(other: Int) = value.div(other)
+                    protected operator fun unaryMinus() = Amount(value.unaryMinus())
+                }
+            """.trimIndent(),
+            jvm = """
+                import base.Amount
+                class Price(value: Int) : Amount(value) {
+                    fun raised() = this + 2
+                    fun doubled() = { this * 2 }
+                    fun negated() = -this
+                }
+                fun main() {
+                    println("raised " + Price(6).raised())
+                    println("doubled " + Price(6).doubled()())
+                    println("negated " + Price(6).negated().value)
+                }
+            """.trimIndent(),
+        )
+
+        program.assertMutantOutputs(
+            original = listOf("raised 8", "doubled 12", "negated -6"),
+            ("this + 2" to "this - 2") to listOf("raised 4"),
+            ("this * 2" to "this / 2") to listOf("doubled 3"),
+            ("-this" to "this") to listOf("negated 6"),
+        )
+    }
 }
