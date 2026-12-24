@@ -91,6 +91,7 @@ tasks.register<Test>("updateExamples") {
     description = "Rewrite the lists of mutants in src/test/examples and check the examples."
     useCurrentKotlin()
     filter.includeTestsMatching("*.ExamplesTest")
+    filter.includeTestsMatching("*.SkippedMutantsTest")
     systemProperty("updateExamples", true)
     outputs.upToDateWhen { false }
 }

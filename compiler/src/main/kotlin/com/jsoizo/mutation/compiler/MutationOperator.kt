@@ -57,6 +57,7 @@ internal class MutationContext(
     val source: String,
     val builtIns: IrBuiltIns,
     private val parents: Map<IrElement, IrElement>,
+    val skipsRequiredCode: Boolean = true,
 ) {
     private val qualifiedStarts by lazy { source.qualifiedNameStarts() }
 

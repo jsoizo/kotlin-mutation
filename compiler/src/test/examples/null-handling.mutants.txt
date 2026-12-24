@@ -1,5 +1,5 @@
 13:33 OptionalChaining  a?.next → null
-14:34 OptionalChaining  a?.next → null  [not compared: the replacement does not compile]
+14:34 OptionalChaining  a?.next → null  [not compared: the replacement does not compile, and the mutant throws NullPointerException]
 14:34 LogicalOperator  a?.next!!.next ?: a → a
 15:34 OptionalChaining  a?.next → null
 16:45 OptionalChaining  (a ?: b)?.value → null

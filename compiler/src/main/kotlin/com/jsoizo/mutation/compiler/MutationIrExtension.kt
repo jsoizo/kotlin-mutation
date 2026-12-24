@@ -17,6 +17,7 @@ internal class MutationIrExtension(
     sourceRoot: File,
     toolsRoot: File?,
     private val operators: List<MutationOperator>,
+    private val skipsRequiredCode: Boolean = true,
 ) : IrGenerationExtension {
     private val sourceRoot = sourceRoot.canonicalFile.toPath()
     private val toolsRoot = toolsRoot?.canonicalFile?.toPath()
@@ -50,7 +51,7 @@ internal class MutationIrExtension(
 
         val mutantsByFile = files.map { (path, file) ->
             val candidates = file.mutationCandidateExpressions()
-            val context = MutationContext(file.normalizedSource(), builtIns, candidates.parents)
+            val context = MutationContext(file.normalizedSource(), builtIns, candidates.parents, skipsRequiredCode)
             file to context.findMutants(candidates.expressions, operators).map { it to context.describe(it, path, file.fileEntry) }
         }
         val ids = mutantsByFile.flatMap { (_, mutants) -> mutants.map { (_, mutation) -> mutation } }.distinct()

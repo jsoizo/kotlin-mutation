@@ -18,9 +18,11 @@ import org.jetbrains.kotlin.ir.expressions.IrGetField
 import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
 import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrLoop
+import org.jetbrains.kotlin.ir.expressions.IrMemberAccessExpression
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
+import org.jetbrains.kotlin.ir.expressions.IrStringConcatenation
 import org.jetbrains.kotlin.ir.expressions.IrThrow
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
 import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
@@ -29,7 +31,9 @@ import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.IrTypeSystemContextImpl
+import org.jetbrains.kotlin.ir.types.getClass
 import org.jetbrains.kotlin.ir.types.isBoolean
+import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.makeNotNull
 import org.jetbrains.kotlin.ir.util.isNullable
@@ -44,7 +48,12 @@ import org.jetbrains.kotlin.ir.visitors.acceptVoid
  * outcome. Such a mutant would only fail with a `NullPointerException` or `ClassCastException`.
  */
 internal fun MutationContext.breaksSmartCast(condition: IrExpression, outcome: Boolean): Boolean =
-    (narrowings(condition, outcome) + possibleNarrowings(condition, outcome)).any { runsCast(it, condition, outcome) }
+    skipsRequiredCode && (narrowings(condition, outcome).any { runsCast(it, condition, outcome) } ||
+        breaksPossibleSmartCast(condition, outcome))
+
+/** Like [breaksSmartCast], but only for smart casts that come from a contract or from a check stored in a `val`. */
+internal fun MutationContext.breaksPossibleSmartCast(condition: IrExpression, outcome: Boolean): Boolean =
+    skipsRequiredCode && possibleNarrowings(condition, outcome).any { runsCast(it, condition, outcome) }
 
 /** [value] is the symbols of a stable value such as `q.v`. [type] is null if the check only rules out `null`. */
 private data class Narrowing(val value: List<IrSymbol>, val type: IrType?) {
@@ -92,22 +101,26 @@ private fun MutationContext.possibleNarrowings(condition: IrExpression, outcome:
     condition is IrCall && condition.symbol == builtIns.booleanNotSymbol ->
         possibleNarrowings(checkNotNull(condition.arguments[0]), !outcome)
     condition is IrCall && condition.isEquality() ->
-        condition.comparedToBoolean().flatMap { (operand, value) -> possibleNarrowings(operand, outcome == value) }
-    // An argument that is already cast was narrowed by an earlier check
-    condition is IrCall && condition.canHaveContract() ->
-        (condition.arguments.filterNotNull() - condition.unboxedArguments().toSet())
-            .filterNot { it is IrTypeOperatorCall && it.isImplicit() && !it.type.isNullable() }
-            .flatMap { argument ->
-                val value = argument.stableValue()
-                when {
-                    value != null -> listOf(Narrowing(value, type = null))
-                    argument.type.isBoolean() -> narrowings(argument, true) + narrowings(argument, false)
-                    else -> emptyList()
-                }
-            }
+        condition.comparedToBoolean().flatMap { (operand, value) -> possibleNarrowings(operand, outcome == value) } +
+            condition.arguments.flatMap { operand -> (operand as? IrCall)?.let(::contractNarrowings).orEmpty() }
+    condition is IrCall -> contractNarrowings(condition)
+    condition is IrBlock && condition.origin == IrStatementOrigin.SAFE_CALL ->
+        possibleNarrowings(condition.safeCallSelector, outcome)
     condition is IrWhen && condition.isLogical ->
         possibleNarrowings(condition.leftOperand, outcome) + possibleNarrowings(condition.rightOperand, outcome)
     else -> emptyList()
+}
+
+private fun MutationContext.contractNarrowings(call: IrCall): List<Narrowing> {
+    if (!call.canHaveContract()) return emptyList()
+    // An argument that is already cast was narrowed by an earlier check
+    val arguments = (call.arguments.filterNotNull() - call.unboxedArguments().toSet())
+        .filterNot { it is IrTypeOperatorCall && it.isImplicit() && !it.type.isNullable() }
+    val checked = arguments.mapNotNull { argument -> argument.stableValue()?.let { Narrowing(it, type = null) } }
+    // The contract can be about a condition, as in `returns(true) implies condition`
+    val conditions = arguments.filter { it.type.isBoolean() }
+        .flatMap { argument -> listOf(true, false).flatMap { narrowings(argument, it) + possibleNarrowings(argument, it) } }
+    return checked + conditions
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -175,8 +188,7 @@ private fun IrExpression.narrowingsIfNotNull(): List<Narrowing> {
         is IrGetValue -> immutableInitializer()?.narrowingsIfNotNull().orEmpty()
         is IrBlock -> if (origin == IrStatementOrigin.SAFE_CALL) {
             val receiver = (statements.first() as IrVariable).initializer
-            val selector = (statements.last() as IrWhen).branches.last().result
-            receiver?.narrowingsIfNotNull().orEmpty() + selector.narrowingsIfNotNull()
+            receiver?.narrowingsIfNotNull().orEmpty() + safeCallSelector.narrowingsIfNotNull()
         } else {
             emptyList()
         }
@@ -184,6 +196,8 @@ private fun IrExpression.narrowingsIfNotNull(): List<Narrowing> {
     }
     return narrowedInside + listOfNotNull(stableValue()?.let { Narrowing(it, type = null) })
 }
+
+private val IrBlock.safeCallSelector get() = (statements.last() as IrWhen).branches.last().result
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 internal fun IrGetValue.immutableInitializer(): IrExpression? =
@@ -299,9 +313,25 @@ private fun MutationContext.hasCast(narrowing: Narrowing, element: IrElement?): 
     return found
 }
 
+/** In `"$x"` or `f(x)` with a parameter of type `String?`, the implicit cast of a null `x` cannot fail. */
+@OptIn(UnsafeDuringIrConstructionAPI::class)
+private fun MutationContext.isPassedAsNullable(cast: IrTypeOperatorCall): Boolean {
+    // Casts to these types unbox the value
+    if (cast.typeOperand.isPrimitiveType() || cast.typeOperand.getClass()?.isValue == true) return false
+    return when (val user = parentOf(cast)) {
+        is IrStringConcatenation -> true
+        is IrMemberAccessExpression<*> -> {
+            val parameter = (user.symbol.owner as? IrFunction)?.parameters?.getOrNull(user.arguments.indexOf(cast))
+            parameter?.type?.isMarkedNullable() == true
+        }
+        is IrReturn -> (user.returnTargetSymbol.owner as? IrFunction)?.returnType?.isMarkedNullable() == true
+        else -> false
+    }
+}
+
 private fun MutationContext.isCast(expression: IrExpression, narrowing: Narrowing): Boolean {
     if (expression !is IrTypeOperatorCall || expression.operator != IrTypeOperator.IMPLICIT_CAST ||
-        expression.argument.stableValue() != narrowing.value
+        expression.argument.stableValue() != narrowing.value || narrowing.type == null && isPassedAsNullable(expression)
     ) return false
     return narrowing.excludesNull || !expression.argument.type.makeNotNull()
         .isSubtypeOf(expression.typeOperand.makeNotNull(), IrTypeSystemContextImpl(builtIns))
