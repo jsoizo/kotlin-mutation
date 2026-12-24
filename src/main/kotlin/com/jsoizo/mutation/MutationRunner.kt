@@ -112,7 +112,8 @@ internal class MutationRunner(
         }
         val parts = (if (splitRuns == null) listOf(emptySet()) else slowTestsLast).mapIndexed { index, excluded ->
             val slowest = (splitRuns ?: allTestRuns).maxOf { it[index].duration }
-            TestPart(excluded, TimeLimit(baselineTimeout, fixedTimeoutSeconds ?: mutantTimeoutSeconds(slowest)))
+            val timeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(slowest)
+            TestPart(excluded, TimeLimit(maxOf(baselineTimeout, timeout), timeout))
         }
 
         val queue = ConcurrentLinkedQueue(covered)

@@ -46,8 +46,8 @@ internal fun combineParts(parts: List<TestExecution>): TestExecution {
     return when (val last = parts.last()) {
         is TestExecution.Passed -> last.copy(hits = last.hits + hits, tests = allTests(last.tests))
         is TestExecution.Failed -> last.copy(hits = last.hits + hits, tests = allTests(last.tests))
-        is TestExecution.Timeout -> last.copy(hits = last.hits + hits)
-        is TestExecution.Error -> last
+        // A mutant that only an earlier part reached did not cause the timeout
+        is TestExecution.Timeout, is TestExecution.Error -> last
     }
 }
 

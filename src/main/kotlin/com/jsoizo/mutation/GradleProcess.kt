@@ -56,7 +56,9 @@ internal fun runGradle(
         val reached = Files.newDirectoryStream(hits).use { paths ->
             paths.map { it.fileName.toString().toInt() }.toSet()
         }
-        return GradleRun(exitCode, reached)
+        // A stopping run can still reach the mutant
+        val tooLate = exitCode == null && deadline?.reached == null
+        return GradleRun(exitCode, if (tooLate) reached - activeId else reached)
     } finally {
         hits.toFile().deleteRecursively()
     }
@@ -64,10 +66,11 @@ internal fun runGradle(
 
 private class Deadline(private val limit: TimeLimit, private val hit: Path) {
     private val start = TimeSource.Monotonic.markNow()
+    var reached: TimeSource.Monotonic.ValueTimeMark? = null
+        private set
 
     /** Calls [isFinished], which waits for the given time, until it returns `true` or the time is over. */
     fun await(isFinished: (Duration) -> Boolean): Boolean {
-        var reached: TimeSource.Monotonic.ValueTimeMark? = null
         while (!isFinished(100.milliseconds)) {
             if (reached == null && Files.exists(hit)) reached = TimeSource.Monotonic.markNow()
             val end = reached?.plus(limit.secondsAfterwards.seconds) ?: (start + limit.secondsToReachMutant.seconds)

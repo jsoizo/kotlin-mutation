@@ -1,11 +1,13 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.mutation)
+    alias(libs.plugins.kover) apply false
 }
 
 repositories { mavenCentral() }
 
 val scenario = providers.gradleProperty("integration.scenario").get()
+if (scenario == "workers") apply(plugin = "org.jetbrains.kotlinx.kover")
 
 kotlin {
     jvm()
@@ -33,6 +35,7 @@ tasks.named<Test>("jvmTest") {
         }
         "failing-finalizer" -> finalizedBy("cleanupFixture")
         "reset-environment" -> doFirst { setEnvironment(System.getenv()) }
+        "workers" -> doFirst { check(allJvmArgs.none { "kover" in it }) { "Kover would lock its result file" } }
         "post-test-failure" -> {
             val baselineCompleted = layout.projectDirectory.file("build/mutation/post-test-baseline").asFile
             val postTestRun = providers.gradleProperty("integration.postTestRun").get()

@@ -89,7 +89,7 @@ class ResultEvaluationTest {
             combineParts(listOf(first, TestExecution.Passed("1-slow.log", emptySet(), mapOf(slow to 2)))),
         )
         assertEquals(
-            TestExecution.Timeout("1-slow.log", setOf(1), 4),
+            TestExecution.Timeout("1-slow.log", emptySet(), 4),
             combineParts(listOf(first, TestExecution.Timeout("1-slow.log", emptySet(), 4))),
         )
     }
