@@ -57,6 +57,32 @@ fun endless(l: List<Int>): Int { var n = 0; while (true) { l.forEach { if (it > 
 fun beforeEndless(l: List<Int>): Int { l.forEach { if (it > 6) return it }; while (true) { if (l.size > 1) return 1 } }
 fun inBranch(l: List<Int>): Int { if (l.size > 1) { l.forEach { if (it > 6) return it }; return 1 } else { return 2 } }
 
+class Score(var value: Int) {
+    operator fun plusAssign(other: Int) { value = value + other }
+    operator fun minusAssign(other: Int) { value = value - other }
+    operator fun timesAssign(other: Int) { value = value * other }
+    operator fun divAssign(other: Int) { value = value / other }
+    operator fun remAssign(other: Int) { value = value % other }
+}
+class ScoreArray {
+    val scores = List(2) { Score(it) }
+    operator fun set(index: Int, value: Int): Boolean { scores[index].value = value; return true }
+}
+fun operators(score: Score): Int { score += 8; score -= 1; score *= 4; score /= 2; score %= 9; return score.value }
+fun indexed(first: Boolean): List<Int> {
+    val array = ScoreArray()
+    if (first) array[0] = 5 else array[1] = 6
+    return array.scores.map { it.value }
+}
+fun assigned(map: MutableMap<String, MutableList<Int>>): Map<String, List<Int>> {
+    map["a"]!! += 2
+    (map) += "b" to mutableListOf(3)
+    map /* [ */ [
+        "c" // ] =
+    ] = mutableListOf(4).also { it += 5; it[0] = 6 }
+    return map
+}
+
 fun main() {
     val log = mutableListOf<Int>()
     val server = Server(log) { log += 20 }
@@ -77,5 +103,9 @@ fun main() {
         "stop " + server.run { stop(); log.toList() },
         "lambdas " + lambdas(lambdaLog) + lambdaLog,
         "exits " + exits.map { exit -> runCatching { exit(listOf(0, 7)) }.getOrElse { it::class.simpleName } },
+        "operators " + operators(Score(1)),
+        "indexedFirst " + indexed(true),
+        "indexedSecond " + indexed(false),
+        "assigned " + assigned(mutableMapOf("a" to mutableListOf(1))),
     ).forEach(::println)
 }

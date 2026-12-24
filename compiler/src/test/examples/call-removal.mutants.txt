@@ -4,6 +4,8 @@
 12:34 CallRemoval  numbers.remove(1) → Unit
 17:19 CallRemoval  log.clear() → Unit
 19:15 CallRemoval  name() → Unit
+19:34 CallRemoval  log += "finally" → Unit
+25:65 CallRemoval  log += 10 → Unit
 27:12 CallRemoval  log.add(0) → Unit
 28:28 CallRemoval  super.start() → Unit
 28:43 CallRemoval  (callback)() → Unit
@@ -16,6 +18,7 @@
 37:47 CallRemoval  log.clear() → Unit
 38:15 CallRemoval  log.add(6 / n) → Unit
 38:55 CallRemoval  log.add(4) → Unit
+41:47 CallRemoval  this += value → Unit
 43:26 CallRemoval  it.clear() → Unit
 44:5 CallRemoval  listOf(1).forEach { log.add(it) } → Unit
 44:25 CallRemoval  log.add(it) → Unit
@@ -27,8 +30,21 @@
 56:60 CallRemoval  l.forEach { if (it > 5) return it } → Unit
 57:40 CallRemoval  l.forEach { if (it > 6) return it } → Unit
 58:53 CallRemoval  l.forEach { if (it > 6) return it } → Unit
-73:33 CallRemoval  start() → Unit
-74:33 CallRemoval  loops() → Unit
-75:34 CallRemoval  nested(1) → Unit
-76:38 CallRemoval  nested(0) → Unit
-77:32 CallRemoval  stop() → Unit
+71:36 CallRemoval  score += 8 → Unit
+71:48 CallRemoval  score -= 1 → Unit
+71:60 CallRemoval  score *= 4 → Unit
+71:72 CallRemoval  score /= 2 → Unit
+71:84 CallRemoval  score %= 9 → Unit
+74:16 CallRemoval  array[0] = 5 → Unit
+74:34 CallRemoval  array[1] = 6 → Unit
+78:5 CallRemoval  map["a"]!! += 2 → Unit
+79:5 CallRemoval  (map) += "b" to mutableListOf(3) → Unit
+80:5 CallRemoval  map /* [ */ [\n        "c" // ] =\n    ] = mutableListOf(4).also { it += 5; it[0] = 6 } → Unit
+82:33 CallRemoval  it += 5 → Unit
+82:42 CallRemoval  it[0] = 6 → Unit
+88:32 CallRemoval  log += 20 → Unit
+99:33 CallRemoval  start() → Unit
+100:33 CallRemoval  loops() → Unit
+101:34 CallRemoval  nested(1) → Unit
+102:38 CallRemoval  nested(0) → Unit
+103:32 CallRemoval  stop() → Unit
