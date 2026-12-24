@@ -107,7 +107,7 @@ To set a fixed limit for each of these test runs, pass `-Pmutation.timeoutSecond
 
 ### Use more CPU cores
 
-To test several mutations at the same time, pass `-Pmutation.workers=<number>` (for example, `-Pmutation.workers=4`). The default is 1. Each worker runs its own Gradle builds with a separate daemon and separate test processes, so the workers need more memory.
+To test several mutations at the same time, pass `-Pmutation.workers=<number>` (for example, `-Pmutation.workers=2`). The default is 1. Each worker runs its own Gradle builds with a separate daemon and separate test processes, so the workers need more memory. More workers do not always help: on a 10-core MacBook, 4 workers were not faster than 2 for one library.
 
 Your tests must be able to run several times at once in the same project directory. For example, two workers cannot open the same port or write to the same file, which includes the output of a coverage agent. The plugin turns off Kover in these runs. The same applies to every task that the test task depends on and that Gradle runs again when nothing has changed. Do not edit the sources while `testMutant` runs. All workers first run the baseline at the same time, and `testMutant` fails if one of them does not pass.
 
