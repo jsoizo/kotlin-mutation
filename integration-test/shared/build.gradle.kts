@@ -14,18 +14,24 @@ kotlin {
     sourceSets {
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
-            runtimeOnly(libs.junit.engine)
-            runtimeOnly(libs.junit.launcher)
+            if (scenario != "junit4") {
+                runtimeOnly(libs.junit.engine)
+                runtimeOnly(libs.junit.launcher)
+            }
         }
     }
 }
 
 tasks.named<Test>("jvmTest") {
-    useJUnitPlatform()
+    if (scenario == "junit4") useJUnit() else useJUnitPlatform()
     systemProperty("integration.scenario", scenario)
     systemProperty("integration.projectValue", providers.gradleProperty("integration.projectValue").get())
     systemProperty("integration.systemValue", providers.systemProperty("integration.systemValue").get())
     when (scenario) {
+        "junit4" -> doFirst {
+            check(systemProperties.put("fixture.started", "true") == null) { "Reused test task" }
+        }
+        "failing-finalizer" -> finalizedBy("cleanupFixture")
         "reset-environment" -> doFirst { setEnvironment(System.getenv()) }
         "post-test-failure" -> {
             val baselineCompleted = layout.projectDirectory.file("build/mutation/post-test-baseline").asFile
@@ -34,6 +40,15 @@ tasks.named<Test>("jvmTest") {
                 check(baselineCompleted.createNewFile()) { "Fixture post-test action failed ($postTestRun)" }
             }
         }
+        "endless-output" -> testLogging.showStandardStreams = true
+        "daemon-crash" -> {
+            val activeId = providers.gradleProperty("mutation.activeId")
+            doFirst { if (activeId.get() == "1") Runtime.getRuntime().halt(1) }
+        }
         "cross-target" -> dependsOn("compileKotlinMacosArm64")
     }
+}
+
+tasks.register("cleanupFixture") {
+    doLast { error("Fixture cleanup failed") }
 }

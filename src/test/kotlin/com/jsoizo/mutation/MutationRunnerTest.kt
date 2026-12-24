@@ -278,7 +278,8 @@ class MutationRunnerTest {
         manifest.parentFile.mkdirs()
         manifest.writeText("stale")
         val report = MutationRunner(
-            "jvm", directory, directory.resolve("output"), listOf(directory.resolve("missing-gradle").path),
+            "jvm", directory, directory.resolve("output"),
+            GradleCommand.Cli(listOf(directory.resolve("missing-gradle").path)),
             ":shared:buildMutationTests", ":shared:jvmTest", null,
         ).run().toReport()
 
@@ -408,7 +409,8 @@ class MutationRunnerTest {
             java.path, "-cp", classpath, RunnerTestProcess::class.java.name, directory.path, build, baseline, first, second,
         )
         return MutationRunner(
-            "jvm", directory, directory.resolve("output"), command, ":shared:buildMutationTests", ":shared:jvmTest", timeout,
+            "jvm", directory, directory.resolve("output"),
+            GradleCommand.Cli(command), ":shared:buildMutationTests", ":shared:jvmTest", timeout,
         ).run()
     }
 
