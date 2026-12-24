@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.junit.jupiter.api.io.TempDir
 
+@UsesTestPlugin
 class MutationContextTest {
     @TempDir
     lateinit var directory: File

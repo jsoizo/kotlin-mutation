@@ -22,14 +22,15 @@ jobs:
     strategy:
       fail-fast: false
       # Keep in sync with README.md. Compiler APIs change between x.y.10 and x.y.20, so test both.
+      # `compiler-test` must be the task for the same Kotlin line as `kotlin`.
       matrix:
         include:
-          - { kotlin: 2.3.10, gradle: 9.9.4, java: 25 }
-          - { kotlin: 2.3.21, gradle: 9.3.0, java: 25 }
-          - { kotlin: 2.4.10, gradle: 9.9.4, java: 25 }
-          - { kotlin: 2.4.21, gradle: 9.9.4, java: 25 }
-          - { kotlin: 2.5.0, gradle: 9.9.4, java: 25 }
-          - { kotlin: 2.5.0, gradle: 9.9.4, java: 17 }
+          - { kotlin: 2.3.10, gradle: 9.9.4, java: 25, compiler-test: testKotlin23 }
+          - { kotlin: 2.3.21, gradle: 9.3.0, java: 25, compiler-test: testKotlin23 }
+          - { kotlin: 2.4.10, gradle: 9.9.4, java: 25, compiler-test: testKotlin24 }
+          - { kotlin: 2.4.21, gradle: 9.9.4, java: 25, compiler-test: testKotlin24 }
+          - { kotlin: 2.5.0, gradle: 9.9.4, java: 25, compiler-test: test }
+          - { kotlin: 2.5.0, gradle: 9.9.4, java: 17, compiler-test: test }
 
     steps:
       - name: Checkout code
@@ -57,7 +58,7 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-${{ matrix.gradle }}-${{ matrix.kotlin }}-
 
       - name: Run unit tests and check the JVM sample
-        run: gradle test checkSample -Pmutation.targets=jvm -Psample.kotlinVersion=${{ matrix.kotlin }}
+        run: gradle :test :compiler:${{ matrix.compiler-test }} checkSample -Pmutation.targets=jvm -Psample.kotlinVersion=${{ matrix.kotlin }}
 
       - name: Check multi-project Gradle integration
         if: matrix.java == 17

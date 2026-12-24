@@ -1,0 +1,20 @@
+4:72 BooleanLiteral  false → true
+7:13 AssignmentOperator  sum += prices[index] * 2 - if (prices[index]++ * 2 > limit + 1) visits++ else 0 → sum -= prices[index] * 2 - if (prices[index]++ * 2 > limit + 1) visits++ else 0
+7:20 ArithmeticOperator  prices[index] * 2 → prices[index] / 2
+7:20 ArithmeticOperator  prices[index] * 2 - if (prices[index]++ * 2 > limit + 1) visits++ else 0 → prices[index] * 2 + if (prices[index]++ * 2 > limit + 1) visits++ else 0
+7:44 UpdateOperator  prices[index]++ → prices[index]--
+7:44 ArithmeticOperator  prices[index]++ * 2 → prices[index]++ / 2
+7:44 EqualityOperator  prices[index]++ * 2 > limit + 1 → prices[index]++ * 2 >= limit + 1
+7:66 ArithmeticOperator  limit + 1 → limit - 1
+7:77 UpdateOperator  visits++ → visits--
+8:17 LogicalOperator  verbose || sum > 6 → verbose
+8:17 LogicalOperator  verbose || sum > 6 → sum > 6
+8:28 EqualityOperator  sum > 6 → sum >= 6
+8:37 CallRemoval  log.add("sum " + (sum - 1)) → Unit
+8:55 ArithmeticOperator  sum - 1 → sum + 1
+18:9 CallRemoval  println("total " + cart.total(limit, log)) → Unit
+19:9 CallRemoval  println("cart " + cart.prices.toList() + cart.visits) → Unit
+20:9 CallRemoval  println("log " + log) → Unit
+22:5 CallRemoval  println("verbose " + mutableListOf<String>().also { Cart(intArrayOf(1)).total(6, it, verbose = true) }) → Unit
+22:57 CallRemoval  Cart(intArrayOf(1)).total(6, it, verbose = true) → Unit
+22:100 BooleanLiteral  true → false

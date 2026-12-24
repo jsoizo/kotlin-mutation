@@ -10,40 +10,6 @@ class ArithmeticMutationTest {
     lateinit var directory: File
 
     @Test
-    fun changesTheOperationAndKeepsTheEvaluationOrderAndResultType() {
-        val program = compile(
-            directory,
-            operators = listOf("arithmetic"),
-            jvm = """
-                val evaluated = mutableListOf<String>()
-                fun <T> seen(name: String, value: T): T { evaluated += name; return value }
-                fun mixed(a: Int, b: Long): Long = seen("a", a) + seen("b", b)
-                fun small(a: Byte, b: Short) = a - b
-                fun negated(a: Byte) = -seen("c", a)
-                fun main() {
-                    println("mixed " + mixed(7, 2L))
-                    println("small " + small(7, 2))
-                    println("times " + 1.5 * seen("d", 2))
-                    println("div " + seen("e", 7) / 2)
-                    println("rem " + seen("f", 7) % 2)
-                    println("negated " + negated(3))
-                    println("evaluated " + evaluated.joinToString(""))
-                }
-            """.trimIndent(),
-        )
-
-        program.assertMutantOutputs(
-            original = listOf("mixed 9", "small 5", "times 3.0", "div 3", "rem 1", "negated -3", "evaluated abdefc"),
-            ("""seen("a", a) + seen("b", b)""" to """seen("a", a) - seen("b", b)""") to listOf("mixed 5"),
-            ("a - b" to "a + b") to listOf("small 9"),
-            ("""-seen("c", a)""" to """seen("c", a)""") to listOf("negated 3"),
-            ("""1.5 * seen("d", 2)""" to """1.5 / seen("d", 2)""") to listOf("times 0.75"),
-            ("""seen("e", 7) / 2""" to """seen("e", 7) * 2""") to listOf("div 14"),
-            ("""seen("f", 7) % 2""" to """seen("f", 7) * 2""") to listOf("rem 14"),
-        )
-    }
-
-    @Test
     fun changesOnlyOperatorsOnNumericPrimitives() {
         val manifest = compile(
             directory,

@@ -1,0 +1,37 @@
+11:42 EqualityOperator  v > w → v >= w
+13:28 EqualityOperator  v.major < 3 → v.major <= 3
+14:42 EqualityOperator  abs(v.major) <= limit → abs(v.major) < limit
+15:35 EqualityOperator  a + 1 > b → a + 1 >= b
+16:27 EqualityOperator  a >= 0.5 → a > 0.5
+17:36 EqualityOperator  a < b → a <= b
+18:34 EqualityOperator  a <= b → a < b
+19:41 EqualityOperator  v > w → v >= w
+20:47 EqualityOperator  a >= b → a > b
+21:38 EqualityOperator  a.compareTo(b) < 0 → a.compareTo(b) <= 0
+22:32 EqualityOperator  s.map<Int> { it.code }.size > 1 → s.map<Int> { it.code }.size >= 1
+23:40 EqualityOperator  (s?.length ?: 0) <= (limit) → (s?.length ?: 0) < (limit)
+24:59 EqualityOperator  a >= b → a > b
+26:30 EqualityOperator  Integer.getInteger("missing", a) < seen("unboxed", 3) → Integer.getInteger("missing", a) <= seen("unboxed", 3)
+28:33 EqualityOperator  (a) /* < /* < */ */ < (b) → (a) /* < /* < */ */ <= (b)
+29:34 EqualityOperator  a // <\n    <\n    b → a // <\n    <=\n    b
+32:31 EqualityOperator  a /* > <= */ >= b → a /* > <= */ > b
+33:30 EqualityOperator  a // >=\n    > /* < */ b → a // >=\n    >= /* < */ b
+36:38 EqualityOperator  (a < b) >= (b > c) → (a < b) > (b > c)
+36:39 EqualityOperator  a < b → a <= b
+36:50 EqualityOperator  b > c → b >= c
+37:38 EqualityOperator  a.count { it <= b } < b → a.count { it <= b } <= b
+37:48 EqualityOperator  it <= b → it < b
+39:27 EqualityOperator  i < limit → i <= limit
+43:31 EqualityOperator  x > limit → x >= limit
+46:70 EqualityOperator  x <= limit → x < limit
+48:19 EqualityOperator  seen("a", 1) < seen("b", 1) → seen("a", 1) <= seen("b", 1)
+49:41 EqualityOperator  c <= seen("c", 3) → c < seen("c", 3)
+51:30 EqualityOperator  d > seen("d", 4) → d >= seen("d", 4)
+53:23 EqualityOperator  d >= seen("e", 4) → d > seen("e", 4)
+55:44 EqualityOperator  seen("f", 5) < 5 → seen("f", 5) <= 5
+56:48 EqualityOperator  g < limit() → g <= limit()
+57:25 EqualityOperator  seen("h", 7) <= 7 → seen("h", 7) < 7
+88:41 EqualityOperator  it > seen("i", 8) → it >= seen("i", 8)
+89:35 EqualityOperator  seen("j", "x") >= seen("k", "x") → seen("j", "x") > seen("k", "x")
+90:35 EqualityOperator  false < (seen("l", 1) < seen("m", 1)) → false <= (seen("l", 1) < seen("m", 1))
+90:44 EqualityOperator  seen("l", 1) < seen("m", 1) → seen("l", 1) <= seen("m", 1)

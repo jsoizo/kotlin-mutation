@@ -1,0 +1,11 @@
+5:27 OptionalChaining  (a)?.trim() → null
+6:26 OptionalChaining  a?.value → null
+7:24 OptionalChaining  a?.visit() → null
+8:24 OptionalChaining  a?.value = 3 → null
+9:27 OptionalChaining  a?.value += 3 → null
+10:27 OptionalChaining  a?.value++ → null
+11:23 OptionalChaining  a?.let { it.value + 1 } → null
+12:31 OptionalChaining  a?.get(0) → null
+13:25 OptionalChaining  File(a).parentFile?.name → null
+14:19 OptionalChaining  java.lang.System /* comment */\n    .getProperty("file.separator")?.length → null
+16:27 OptionalChaining  a // ?.\n    ?.next → null

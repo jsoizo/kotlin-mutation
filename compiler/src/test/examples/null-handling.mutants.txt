@@ -1,0 +1,38 @@
+13:33 OptionalChaining  a?.next → null
+14:34 OptionalChaining  a?.next → null  [not compared: the replacement does not compile]
+14:34 LogicalOperator  a?.next!!.next ?: a → a
+15:34 OptionalChaining  a?.next → null
+16:45 OptionalChaining  (a ?: b)?.value → null
+16:46 LogicalOperator  a ?: b → b
+17:40 LogicalOperator  a ?: b?.next → b?.next
+17:45 OptionalChaining  b?.next → null
+18:30 LogicalOperator  a?.let { it.next?.value } ?: 0 → 0
+18:39 OptionalChaining  it.next?.value → null
+19:46 OptionalChaining  a?.next → null
+19:62 LogicalOperator  b?.value ?: 0 → 0
+21:46 LogicalOperator  a ?: return -1 → return -1
+22:40 LogicalOperator  a?.value ?: return -1 → return -1  [not compared: the replacement does not compile]
+23:39 LogicalOperator  a ?: throw IllegalStateException() → throw IllegalStateException()
+24:31 OptionalChaining  a?.fail() → null
+25:31 OptionalChaining  a?.value += 5 → null
+26:40 LogicalOperator  a.next ?: return a → return a
+38:38 EqualityOperator  (a?.price ?: 100) < (limit ?: 10) → (a?.price ?: 100) <= (limit ?: 10)
+38:39 LogicalOperator  a?.price ?: 100 → 100
+38:59 LogicalOperator  limit ?: 10 → 10
+39:28 LogicalOperator  (a?.note as? String)?.let { if (it.length > 3) it.length else null } ?: 0 → 0
+39:29 OptionalChaining  a?.note → null
+39:60 EqualityOperator  it.length > 3 → it.length >= 3
+40:22 OptionalChaining  a?.note → null
+40:22 SafeCast  a?.note as? String → null
+62:31 OptionalChaining  File("a/b").parent?.length → null
+63:33 LogicalOperator  File("a/b").parent ?: "none" → "none"
+64:29 LogicalOperator  primitive ?: 0 → 0
+65:32 OptionalChaining  primitive?.plus(1) → null
+66:33 SafeCast  number as? Int → null
+67:30 LogicalOperator  meters ?: Meters(0) → Meters(0)
+68:33 OptionalChaining  meters?.value → null
+69:34 SafeCast  Meters(3) as Any as? Meters → null
+70:38 LogicalOperator  name ?: Name("none") → Name("none")
+71:39 OptionalChaining  node?.load() → null
+72:44 LogicalOperator  node.next?.load() ?: Node(9, null).load() → Node(9, null).load()
+73:43 LogicalOperator  node.load() as Int? ?: Node(9, null).load() → Node(9, null).load()

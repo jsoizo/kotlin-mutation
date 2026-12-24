@@ -1,0 +1,5 @@
+3:25 SafeCast  (a) as? String → null
+4:25 SafeCast  a as? Int → null
+5:26 SafeCast  a as? Meters → null
+6:42 SafeCast  a as? T → null
+7:31 SafeCast  a as? String → null

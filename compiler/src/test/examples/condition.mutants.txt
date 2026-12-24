@@ -1,0 +1,24 @@
+2:32 ConditionalExpression  a → false
+2:32 ConditionalExpression  a → true
+3:53 ConditionalExpression  b == 1 → false
+4:41 ConditionalExpression  c → false
+4:41 ConditionalExpression  c → true
+4:55 ConditionalExpression  d → false
+4:55 ConditionalExpression  d → true
+5:68 ConditionalExpression  e → false
+5:68 ConditionalExpression  e → true
+5:91 ConditionalExpression  f.isEmpty() → false
+6:30 ConditionalExpression  true → false
+6:50 ConditionalExpression  false → true
+8:51 ConditionalExpression  a → false
+8:59 ConditionalExpression  b → false
+11:12 ConditionalExpression  c → false
+12:16 ConditionalExpression  5 → false
+16:5 ConditionalExpression  1, 2, /* 0, */ 3 → false
+17:5 ConditionalExpression  in l, !in m → false
+18:5 ConditionalExpression  is String if x.length > 1 && l.isEmpty() → false
+19:5 ConditionalExpression  !is Int → false
+22:64 ConditionalExpression  (p || q), !p → false
+24:43 ConditionalExpression  is Shape.Dot → false  [not compared: the replacement does not compile]
+29:39 ConditionalExpression  a → false
+30:52 ConditionalExpression  true → false

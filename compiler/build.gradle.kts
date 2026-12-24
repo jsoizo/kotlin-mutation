@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
 }
@@ -35,19 +37,62 @@ fun Jar.bundleDependencies() {
     from({ bundled.map(::zipTree) }) { exclude("META-INF/**") }
 }
 
+/** `-Psample.kotlinVersion` replaces [defaultVersion] if it belongs to the same line, such as 2.3.10 for 2.3.21. */
+fun testWithKotlin(
+    defaultVersion: String,
+    pluginJar: TaskProvider<Jar>,
+    pluginClasses: FileCollection,
+): Test.() -> Unit {
+    val line = defaultVersion.substringBeforeLast('.')
+    val version = providers.gradleProperty("sample.kotlinVersion").orNull?.takeIf { it.startsWith("$line.") } ?: defaultVersion
+    val suffix = line.replace(".", "")
+    val runtime = configurations.create("testRuntime$suffix") {
+        isCanBeConsumed = false
+        extendsFrom(configurations.testImplementation.get(), configurations.testRuntimeOnly.get())
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        resolutionStrategy.force("${libs.kotlin.compiler.get().module}:$version")
+    }
+    // The tests themselves need the newest stdlib, so the programs that they compile get their own
+    val stdlib = configurations.create("testStdlib$suffix") {
+        isCanBeConsumed = false
+        isTransitive = false
+    }
+    dependencies.add(stdlib.name, "org.jetbrains.kotlin:kotlin-stdlib:$version")
+    val runtimeSources = rootProject.layout.projectDirectory.dir("src/main/resources/com/jsoizo/mutation")
+    val examples = layout.projectDirectory.dir("src/test/examples")
+
+    return {
+        useJUnitPlatform()
+        maxParallelForks = 4
+        testLogging.exceptionFormat = TestExceptionFormat.FULL
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = files(sourceSets.test.get().output, pluginClasses, runtime)
+        inputs.files(pluginJar, stdlib)
+        inputs.dir(runtimeSources)
+        inputs.dir(examples)
+        systemProperty("kotlinVersion", version)
+        systemProperty("compilerPlugin", pluginJar.get().archiveFile.get().asFile.path)
+        systemProperty("runtimeSources", runtimeSources.asFile.path)
+        systemProperty("examples", examples.asFile.path)
+        doFirst { systemProperty("testedStdlib", stdlib.singleFile.path) }
+    }
+}
+
 val currentLine = libs.versions.kotlin.get().substringBeforeLast('.')
 tasks.jar {
     archiveFileName.set("compiler-$currentLine.jar")
     bundleDependencies()
 }
 artifacts.add(compilerPlugins.name, tasks.jar)
-tasks.test {
-    useJUnitPlatform()
-    dependsOn(tasks.jar)
-    systemProperty("compilerPlugin", tasks.jar.get().archiveFile.get().asFile.path)
-    val runtimeSources = rootProject.layout.projectDirectory.dir("src/main/resources/com/jsoizo/mutation")
-    inputs.dir(runtimeSources)
-    systemProperty("runtimeSources", runtimeSources.asFile.path)
+val useCurrentKotlin = testWithKotlin(libs.versions.kotlin.get(), tasks.jar, sourceSets.main.get().output)
+tasks.test(useCurrentKotlin)
+tasks.register<Test>("updateExamples") {
+    group = "verification"
+    description = "Rewrite the lists of mutants in src/test/examples and check the examples."
+    useCurrentKotlin()
+    filter.includeTestsMatching("*.ExamplesTest")
+    systemProperty("updateExamples", true)
+    outputs.upToDateWhen { false }
 }
 
 for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get())) {
@@ -80,4 +125,8 @@ for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get(
         bundleDependencies()
     }
     artifacts.add(compilerPlugins.name, pluginJar)
+
+    val useKotlin = testWithKotlin(version, pluginJar, files(compile))
+    val test = tasks.register<Test>("testKotlin$suffix") { useKotlin() }
+    tasks.check { dependsOn(test) }
 }

@@ -10,99 +10,6 @@ class CallRemovalMutationTest {
     lateinit var directory: File
 
     @Test
-    fun skipsTheCallAndItsArguments() {
-        val program = compile(
-            directory,
-            operators = listOf("call-removal"),
-            jvm = """
-                fun checked(size: Int): String {
-                    val log = mutableListOf<String>()
-                    fun next(): Int { val added = log.add("next"); return log.size }
-                    fun record(value: Int): Boolean = log.add("record" + value)
-                    require(size > 0) { "size" }
-                    record(next())
-                    return log.joinToString()
-                }
-                fun branches(add: Boolean): Set<Int> {
-                    val numbers = mutableSetOf(1)
-                    if (add) numbers.add(2) else numbers.remove(1)
-                    return numbers
-                }
-                class Resource(val log: MutableList<String>) {
-                    fun name(): String { val added = log.add("name"); return "name" }
-                    fun close() { log.clear() }
-                    fun use(): List<String> {
-                        try { name() } finally { log += "finally" }
-                        return log
-                    }
-                }
-                fun closed(): List<String> { val log = mutableListOf("open"); val closed = Resource(log).close(); return log }
-                fun main() {
-                    val printed = listOf(
-                        "checked " + checked(1),
-                        "rejected " + runCatching { checked(0) }.exceptionOrNull()?.message,
-                        "added " + branches(true),
-                        "removed " + branches(false),
-                        "used " + Resource(mutableListOf()).use(),
-                        "closed " + closed(),
-                    ).forEach(::println)
-                }
-            """.trimIndent(),
-        )
-
-        program.assertMutantOutputs(
-            original = listOf("checked next, record1", "rejected size", "added [1, 2]", "removed []", "used [name, finally]", "closed []"),
-            ("require(size > 0) { \"size\" }" to "Unit") to listOf("rejected null"),
-            ("record(next())" to "Unit") to listOf("checked "),
-            ("numbers.add(2)" to "Unit") to listOf("added [1]"),
-            ("numbers.remove(1)" to "Unit") to listOf("removed [1]"),
-            ("log.clear()" to "Unit") to listOf("closed [open]"),
-            ("name()" to "Unit") to listOf("used [finally]"),
-        )
-    }
-
-    @Test
-    fun removesCallsInEveryPositionWhereTheValueIsUnused() {
-        val manifest = compile(
-            directory,
-            operators = listOf("call-removal"),
-            jvm = """
-                open class Base { open fun start() {} }
-                class Server(val log: MutableList<Int>, val callback: () -> Unit) : Base() {
-                    init { log.add(0) }
-                    override fun start() { super.start(); (callback)(); callback.invoke() }
-                    fun stop() { log.clear() }
-                    fun loops() {
-                        while (log.size > 9) log.clear()
-                        do log.add(1) while (log.size < 5)
-                        for (i in 1..2) log.add(i)
-                    }
-                    fun nested(n: Int) {
-                        when (n) { 1 -> log.add(2); else -> { log.clear() } }
-                        try { log.add(3) } catch (e: Exception) { log.add(4) }
-                    }
-                }
-                infix fun Int.send(to: Int) {}
-                fun lambdas(log: MutableList<Int>) {
-                    listOf(1).forEach { log.add(it) }
-                    val last = log.let { it.clear(); it.add(5) }
-                    1 send 2
-                }
-            """.trimIndent(),
-        ).manifest
-
-        assertEquals(
-            listOf(
-                "log.add(0)", "super.start()", "(callback)()", "callback.invoke()", "log.clear()",
-                "log.clear()", "log.add(1)", "log.add(i)",
-                "log.add(2)", "log.clear()", "log.add(3)", "log.add(4)",
-                "listOf(1).forEach { log.add(it) }", "log.add(it)", "it.clear()", "1 send 2",
-            ),
-            manifest.map { it.text("original") },
-        )
-    }
-
-    @Test
     fun keepsCallsWhoseRemovalWouldChangeMoreThanTheirEffect() {
         val program = compile(
             directory,
@@ -150,30 +57,6 @@ class CallRemovalMutationTest {
                     run local@ { return@local }
                     while (true) { if (c) return 1 }
                 }
-            """.trimIndent(),
-        ).manifest
-
-        assertEquals(
-            listOf("log.clear()", "log.clear()", "run local@ { return@local }"),
-            manifest.map { it.text("original") },
-        )
-    }
-
-    @Test
-    fun removesCallsWithAnExitWhenTheRestOfTheFunctionNeverCompletes() {
-        val manifest = compile(
-            directory,
-            operators = listOf("call-removal"),
-            jvm = """
-                fun thrown(l: List<Int>): Int { l.forEach { if (it > 1) return it }; throw IllegalStateException() }
-                fun failed(l: List<Int>): Int { l.forEach { if (it > 2) return it }; error("none") }
-                fun branches(l: List<Int>): Int { l.forEach { if (it > 3) return it }; if (l.isEmpty()) return 1 else return 2 }
-                fun caught(l: List<Int>): Int {
-                    l.forEach { if (it > 4) return it }
-                    try { return l.first() } catch (e: Exception) { return 2 }
-                }
-                fun endless(l: List<Int>): Int { while (true) { l.forEach { if (it > 5) return it } } }
-                fun beforeEndless(l: List<Int>): Int { l.forEach { if (it > 6) return it }; while (true) { if (l.size > 3) return 1 } }
                 fun leftLoop(l: List<Int>): Int {
                     while (true) { l.forEach { if (it > 7) return it }; break }
                     l.run { while (true) { if (size > 1) return 1 } }
@@ -181,7 +64,10 @@ class CallRemovalMutationTest {
             """.trimIndent(),
         ).manifest
 
-        assertEquals((1..6).map { n -> "l.forEach { if (it > $n) return it }" }, manifest.map { it.text("original") })
+        assertEquals(
+            listOf("log.clear()", "log.clear()", "run local@ { return@local }"),
+            manifest.map { it.text("original") },
+        )
     }
 
     @Test

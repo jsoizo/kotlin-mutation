@@ -1,0 +1,11 @@
+2:32 BooleanLiteral  false → true
+3:20 BooleanLiteral  true → false
+4:33 BooleanLiteral  false → true
+4:44 BooleanLiteral  true → false
+5:39 BooleanLiteral  true → false
+6:27 BooleanLiteral  true → false
+7:26 BooleanLiteral  false → true
+10:51 BooleanLiteral  true → false
+15:32 BooleanLiteral  true → false
+15:47 BooleanLiteral  false → true
+16:39 BooleanLiteral  false → true

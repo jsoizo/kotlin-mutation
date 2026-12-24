@@ -1,0 +1,10 @@
+2:22 LogicalOperator  a ?: 1 → 1
+3:35 LogicalOperator  a ?: return -1 → return -1
+4:29 LogicalOperator  a ?: throw IllegalStateException("?:") → throw IllegalStateException("?:")
+5:34 LogicalOperator  (a /* ?: */) /* ?: */ ?: /* b */ (b + 1) → (b + 1)
+6:33 LogicalOperator  a ?: b → b
+6:33 LogicalOperator  a ?: b ?: 0 → 0
+7:57 LogicalOperator  a ?: c++ → c++
+8:26 LogicalOperator  a ?: System.getProperty(a ?: "b") → System.getProperty(a ?: "b")
+8:50 LogicalOperator  a ?: "b" → "b"  [no effect: prints the same as the original]
+9:35 LogicalOperator  x ?: listOf(x) → listOf(x)
