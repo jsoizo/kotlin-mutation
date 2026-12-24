@@ -1,6 +1,6 @@
 # Mutation specification
 
-This document describes which mutants Kotlin Mutation creates, what each one does at run time, and how the tests decide its status. It covers the current implementation only. For setup and the report format, see the [README](../README.md).
+This document describes which mutants Kotlin Mutation creates, what each one does at run time, and how the tests decide its status. It is for users who want to know why their code did or did not get a mutant. It covers the current implementation only. For setup and the report format, see the [README](../README.md).
 
 - [Operators at a glance](#operators-at-a-glance)
 - [Mutants](#mutants)
@@ -12,12 +12,12 @@ This document describes which mutants Kotlin Mutation creates, what each one doe
 
 ## Operators at a glance
 
-An operator is a rule that finds expressions and creates mutants from them. All 13 operators are enabled by default.
+An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 13 operators.
 
-| `id` | Code | Change | `mutatorName` in reports |
+| Operator | Code | Change | `mutatorName` in reports |
 | --- | --- | --- | --- |
 | [`boundary`](#boundary) | `<`, `<=`, `>`, `>=` | Include or exclude the boundary | `EqualityOperator` |
-| [`condition`](#condition) | `if` and `when` conditions | Fix to `false` or `true` | `ConditionalExpression` |
+| [`condition`](#condition) | `if` and `when` conditions | Replace with `false` or `true` | `ConditionalExpression` |
 | [`logical-operand`](#logical-operand) | `&&`, `\|\|` | Keep one operand | `LogicalOperator` |
 | [`negation`](#negation) | `==`, `!=`, `===`, `!==`, `is`, `!is`, `in`, `!in`, `!` | Negate | `EqualityOperator`, or `BooleanLiteral` for `!` |
 | [`elvis`](#elvis) | `?:` | Always use the right side | `LogicalOperator` |
@@ -32,7 +32,7 @@ An operator is a rule that finds expressions and creates mutants from them. All 
 
 ## Mutants
 
-A mutant is one change to one expression. Its report entry consists of the file, the start and end positions, the `mutatorName`, the original text, and the replacement text. Two mutants are the same if all of these match.
+A mutant is one change to one expression. The README calls it a mutation. The file, the start and end positions, the `mutatorName`, the original text, and the replacement text identify a mutant. Two mutants are the same if all of these match.
 
 All mutants of a target are compiled into one build, and at most one is active during a run. The following rules hold for every operator:
 
@@ -57,7 +57,7 @@ The following code is skipped:
 
 The examples use these variables: `x` and `y` are `Int`, `n` is a `var` of type `Int`, `p` and `q` are `Boolean`, `s` is `String?`, `any` is `Any`, and `list` is `MutableList<Int>`.
 
-Each table lists every mutant that the operator creates from the code. The results are the same with Kotlin 2.3, 2.4, and 2.5. "None" means that this operator creates no mutant. [Other operators](#several-operators-on-the-same-code) may still create some.
+Each table lists every mutant that the operator creates from the code. The mutants are the same with Kotlin 2.3, 2.4, and 2.5 unless the table has a column for each version. "None" means that this operator creates no mutant. [Other operators](#several-operators-on-the-same-code) may still create some.
 
 ### `boundary`
 
@@ -74,7 +74,7 @@ The direction of a comparison is never reversed.
 
 ### `condition`
 
-Fixes the condition of a branch. The condition is still evaluated, including its side effects.
+Replaces the condition of a branch with `false` or `true`. The original condition is still evaluated, including its side effects.
 
 | Code | Mutants of the condition |
 | --- | --- |
@@ -87,11 +87,11 @@ Fixes the condition of a branch. The condition is still evaluated, including its
 | `when (any) { is String if p -> 1; else -> 2 }` | `is String if p`: `false` |
 
 - `true` is used only if an `else` or `else if` follows. Without one, no other branch is skipped.
-- A `when` branch is one condition, even if it has several values or a guard. It is never fixed to `true`.
+- A `when` branch is one condition, even if it has several values or a guard. It is never replaced with `true`.
 - A `when` statement without `else` also gets `false`, unless it is exhaustive.
 - An exhaustive `when` without `else` gets no mutant, because no other branch could match.
-- Conditions of `while` and `do … while` are not fixed.
-- A literal condition gets only the other value: `if (true)` becomes `if (false)`.
+- Conditions of `while` and `do … while` are not replaced.
+- A literal condition is not replaced with its own value. `if (true)` gets only `false`. `if (false)` gets `true` if an `else` or `else if` follows, and no mutant otherwise. The branch in `when { false -> … }` gets no mutant.
 
 ### `logical-operand`
 
@@ -137,7 +137,13 @@ Treats the left side as `null`. The left side is still evaluated.
 | `s ?: "none"` | `"none"` |
 | `s ?: return` | `return` |
 
-With Kotlin 2.5, there is no mutant if the right side compiles only because the left side is known to be `null`, such as `s ?: f(s)` where `f` takes a `Nothing?`. With Kotlin 2.3 and 2.4, this mutant is created and fails with a `ClassCastException`.
+If the right side uses the variable on the left, the result can depend on the Kotlin version. In the following examples, `f` takes a `Nothing?`:
+
+| Code | Kotlin 2.3 and 2.4 | Kotlin 2.5 |
+| --- | --- | --- |
+| `s ?: f(s)` | `f(s)`, which fails with a `ClassCastException` | None |
+| `s ?: listOf(s)` | `listOf(s)` | None |
+| `s ?: s.orEmpty()` | None | `s.orEmpty()` |
 
 ### `safe-call`
 
@@ -183,6 +189,7 @@ The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of f
 - the call initializes a variable declared outside it, such as `run { y = 1 }` for `val y: Int`
 - without the call, a function that must return a value could end without one
 - the call is a constructor call
+- the call returns a value class, such as `Result` or `UInt`, and is the last expression in a `try`, a `catch`, or a branch. A branch counts only if the `if` chain ends with `else`, or the `when` has an `else` or is exhaustive
 
 ### `boolean-literal`
 
@@ -197,8 +204,8 @@ Flips a literal written in the source.
 There is no mutant for:
 
 - `true` as the condition of a loop
-- a literal that is the whole condition of an `if` or a `when { … }` branch; `condition` changes it
-- `true` and `false` as branch values of an exhaustive `when` without `else`
+- a literal that is the whole condition of an `if` or a `when { … }` branch. [`condition`](#condition) decides whether it gets a mutant
+- `true` and `false` as branch conditions of an exhaustive `when` without `else`
 - a reference to a `const val`
 
 ### `arithmetic`
@@ -245,7 +252,7 @@ Switches between including and excluding the end of a range.
 | `x until y` | `x .. y` |
 | `x.rangeTo(y)` | None |
 
-The operator applies where both forms have the same type: ranges of `Byte`, `Short`, `Int`, `Long`, `Char`, `UInt`, and `ULong`. `Double` ranges and other `Comparable` ranges have different types for `..` and `..<`.
+The operator applies where both forms have the same type: ranges of `Byte`, `Short`, `Int`, `Long`, `Char`, `UByte`, `UShort`, `UInt`, and `ULong`. `Double` ranges and other `Comparable` ranges have different types for `..` and `..<`.
 
 ### `loop-jump`
 
@@ -275,7 +282,7 @@ Some checks let later code use a value as non-null or as a more specific type. C
 | `s != null && s.length > 0` | `logical-operand` | `s != null` |
 | `s != null && s == "k"` | `logical-operand` | `s != null`, `s == "k"` |
 
-- The code after the `if` counts too if the skipped branch leaves the function or the loop, or assigns the variable.
+- The rule also covers the code after the `if` when the skipped branch leaves the function or the loop, or assigns the variable. It also covers that code when the branch that runs instead contains a `break`.
 - Checks made through a contract, such as `s.isNullOrEmpty()`, or stored in a `val` are recognized as well.
 - `call-removal` does not apply this rule. It can remove `require(s != null)`, and a later use of `s` then fails. On Native, that can crash the test process.
 
@@ -291,7 +298,7 @@ Operators work independently, so one line can have several mutants:
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 
-Operators leave code to each other only where two mutants would have the same effect or one would add little. These cases are listed under `negation`, `safe-call`, `safe-cast`, `call-removal`, and `boolean-literal`.
+Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, and `boolean-literal` list these cases.
 
 ## How mutants are tested
 
@@ -309,8 +316,8 @@ A mutant is reached when a run gets to a point where the change can matter. A mu
 
 | Mutant | Reached when |
 | --- | --- |
-| Condition fixed to `false` | the condition is `true` |
-| Condition fixed to `true` | the condition is `false` |
+| Condition replaced with `false` | the condition is `true` |
+| Condition replaced with `true` | the condition is `false` |
 | `a && b` → `a` | `a` is `true` |
 | `a && b` → `b` | `a` is `false` |
 | `a \|\| b` → `a` | `a` is `false` |
@@ -333,6 +340,10 @@ The first matching row decides the status:
 | Gradle failed for another reason, or the test results are missing or invalid | `ERROR` |
 | All tests passed | `SURVIVED` |
 
-`KILLED` and `TIMEOUT` count as detected. `testMutant` fails only if the baseline does not pass or a mutant ends in `ERROR`. In particular, `SURVIVED` does not fail the task.
+`KILLED` and `TIMEOUT` count as detected. `SURVIVED` does not fail the task. `testMutant` fails if any of the following happens:
+
+- The build fails, or the plugin cannot read the list of mutants.
+- The baseline does not pass.
+- A mutant ends in `ERROR`.
 
 If the baseline does not pass, no mutant is run, and every mutant becomes `ERROR`.
