@@ -2,6 +2,7 @@ package com.jsoizo.mutation
 
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.testng.TestNGOptions
 import org.gradle.internal.dispatch.Dispatch
 import java.lang.reflect.Field
 
@@ -29,9 +30,11 @@ internal class TestTaskState private constructor(private val task: AbstractTestT
     }
 
     companion object {
-        /** Returns null if this Gradle version stores the state in an unknown way. */
+        /** Returns null if the state cannot be restored. */
         fun of(task: AbstractTestTask): TestTaskState? = try {
-            TestTaskState(task)
+            // A copy of the options loses a suite that is written in the build script
+            val hasInlineSuite = ((task as? Test)?.options as? TestNGOptions)?.suiteXmlBuilder != null
+            if (hasInlineSuite) null else TestTaskState(task)
         } catch (_: ReflectiveOperationException) {
             null
         }

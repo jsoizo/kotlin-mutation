@@ -188,6 +188,7 @@ class MutationRunnerTest {
         val report = runTarget(first = "neverStarts").toReport()
 
         assertEquals(listOf(ReportStatus.ERROR, ReportStatus.ERROR, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals("Gradle did not start the tests within 5s", report.mutants.first().reason)
     }
 
     @Test
@@ -314,7 +315,7 @@ class MutationRunnerTest {
 
     @Test
     fun ignoresStaleTestResults() {
-        val xml = directory.resolve("mutation/runs/jvm/0/results/TEST-Stale.xml")
+        val xml = directory.resolve("mutation/runs/jvm/0/0/results/TEST-Stale.xml")
         xml.parentFile.mkdirs()
         xml.writeText("""<testsuite tests="1"><testcase classname="Stale" name="stale"/></testsuite>""")
         val report = runTarget(baseline = "noXml").toReport()
