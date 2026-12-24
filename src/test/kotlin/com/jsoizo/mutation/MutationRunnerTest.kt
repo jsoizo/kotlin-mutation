@@ -279,7 +279,7 @@ class MutationRunnerTest {
         manifest.writeText("stale")
         val report = MutationRunner(
             "jvm", directory, directory.resolve("output"),
-            GradleCommand.Cli(listOf(directory.resolve("missing-gradle").path)),
+            { _, _ -> GradleCommand.Cli(listOf(directory.resolve("missing-gradle").path)) },
             ":shared:buildMutationTests", ":shared:jvmTest", null,
         ).run().toReport()
 
@@ -313,7 +313,7 @@ class MutationRunnerTest {
 
     @Test
     fun ignoresStaleTestResults() {
-        val xml = directory.resolve("test-results/jvmTest/TEST-Stale.xml")
+        val xml = directory.resolve("mutation/test-runs/jvm/0/results/TEST-Stale.xml")
         xml.parentFile.mkdirs()
         xml.writeText("""<testsuite tests="1"><testcase classname="Stale" name="stale"/></testsuite>""")
         val report = runTarget(baseline = "noXml").toReport()
@@ -389,6 +389,51 @@ class MutationRunnerTest {
         assertTrue(result.failed)
     }
 
+    @Test
+    fun postponesClassesThatTakeLongerThanStartingTheTestsAgain() {
+        val classes = mapOf("Slow" to 6.seconds, "Fast" to 1.seconds, "Medium" to 2.seconds)
+
+        assertEquals(setOf("Slow"), slowTestClasses(12.seconds, classes, mutantsPerWorker = 10))
+        assertEquals(emptySet(), slowTestClasses(20.seconds, classes, mutantsPerWorker = 10))
+        assertEquals(emptySet(), slowTestClasses(6.seconds, mapOf("Slow" to 6.seconds), mutantsPerWorker = 10))
+        assertEquals(emptySet(), slowTestClasses(12.seconds, classes, mutantsPerWorker = 1))
+    }
+
+    @Test
+    fun runsSlowTestsOnlyIfTheOthersPass() {
+        val report = runTarget(build = "slowTest").toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals(listOf(null, null), report.mutants.take(2).map { it.reason })
+        assertEquals(listOf("jvm/1.log", "jvm/2-slow.log"), report.mutants.take(2).map { it.log })
+        assertEquals(listOf("build", "0", "0 -Slow", "0 -Boundary", "1 -Slow", "2 -Slow", "2 -Boundary"), invocations())
+    }
+
+    @Test
+    fun runsAllTestsTogetherIfTheyFailInParts() {
+        val report = runTarget(build = "slowTest", baseline = "failsInParts").toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals(listOf("build", "0", "0 -Slow", "1", "2"), invocations())
+    }
+
+    @Test
+    fun sharesTheMutantsBetweenWorkersThatEachRunTheBaseline() {
+        val report = runTarget(first = "waitsForSecond+fail", second = "marksSecond", workers = 2).toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals(listOf("0", "0", "1", "2", "build"), invocations().sorted())
+        assertTrue(directory.resolve("output/jvm/0-worker-1.log").exists())
+    }
+
+    @Test
+    fun rejectsTestsThatFailWhenWorkersRunThemAtTheSameTime() {
+        val report = runTarget(baseline = "failsTogether", workers = 2).toReport()
+
+        assertEquals("baseline tests failed in one of 2 workers", report.baseline?.reason)
+        assertEquals(List(3) { "baseline did not pass" }, report.mutants.map { it.reason })
+    }
+
     private fun assertMutantsBlockedByBaseline(report: ReportTarget) {
         assertEquals(List(3) { ReportStatus.ERROR to "baseline did not pass" }, report.mutants.map { it.status to it.reason })
         assertEquals(listOf("build", "0"), invocations())
@@ -400,9 +445,10 @@ class MutationRunnerTest {
         first: String = "fail",
         second: String = "pass",
         timeout: Int? = 10,
+        workers: Int = 1,
     ): TargetResult {
         val java = File(System.getProperty("java.home"), "bin/java")
-        val classpath = listOf(RunnerTestProcess::class.java, Unit::class.java).joinToString(File.pathSeparator) {
+        val classpath = listOf(RunnerTestProcess::class.java, TestRunFiles::class.java, Unit::class.java).joinToString(File.pathSeparator) {
             File(it.protectionDomain.codeSource.location.toURI()).path
         }
         val command = listOf(
@@ -410,7 +456,8 @@ class MutationRunnerTest {
         )
         return MutationRunner(
             "jvm", directory, directory.resolve("output"),
-            GradleCommand.Cli(command), ":shared:buildMutationTests", ":shared:jvmTest", timeout,
+            { cache, testRun -> cache.mkdirs(); GradleCommand.Cli(command + "-P$TEST_RUN_PROPERTY=${testRun.path}") },
+            ":shared:buildMutationTests", ":shared:jvmTest", timeout, workers,
         ).run()
     }
 
@@ -428,8 +475,11 @@ internal object RunnerTestProcess {
         println("ACTIVE_ID=$activeId")
         when (val tasks = gradleArgs.filterNot { it.startsWith("-P") }) {
             listOf(":shared:buildMutationTests") -> build(directory, args[1])
-            listOf(":shared:jvmTest", "--rerun") ->
-                test(directory, hitDirectory, activeId, args[2 + activeId.toInt()].split('+').toSet())
+            listOf(":shared:jvmTest", "--rerun") -> {
+                val files = TestRunFiles(File(gradleArgs.single { it.startsWith("-P$TEST_RUN_PROPERTY=") }.substringAfter('=')))
+                val classes = if (args[1] == "slowTest") setOf("Boundary", "Slow") else setOf("Boundary")
+                test(directory, hitDirectory, files, activeId, args[2 + activeId.toInt()].split('+').toSet(), classes)
+            }
             else -> error("Unexpected tasks: $tasks")
         }
     }
@@ -461,8 +511,16 @@ internal object RunnerTestProcess {
         )
     }
 
-    private fun test(directory: File, hitDirectory: File, activeId: String, behavior: Set<String>) {
-        directory.resolve("invocations.txt").appendText("$activeId\n")
+    private fun test(
+        directory: File,
+        hitDirectory: File,
+        files: TestRunFiles,
+        activeId: String,
+        behavior: Set<String>,
+        classes: Set<String>,
+    ) {
+        val excluded = files.excludedTests.readText()
+        directory.resolve("invocations.txt").appendText(if (excluded.isEmpty()) "$activeId\n" else "$activeId -$excluded\n")
         val hits = when {
             "noHit" in behavior -> emptyList()
             activeId == "0" -> listOf("1", "2")
@@ -478,7 +536,12 @@ internal object RunnerTestProcess {
         if ("detachedTest" in behavior) startDetachedTest(directory, hitDirectory, "replacedEnvironment" in behavior)
         if ("hang" in behavior) Thread.sleep(30_000)
 
-        val failed = "fail" in behavior
+        val secondStarted = directory.resolve("second-started")
+        if ("marksSecond" in behavior) secondStarted.createNewFile()
+        if ("waitsForSecond" in behavior) while (!secondStarted.exists()) Thread.sleep(50)
+
+        val runsWithOtherWorker = "failsTogether" in behavior && !directory.resolve("running").createNewFile()
+        val failed = "fail" in behavior || runsWithOtherWorker || "failsInParts" in behavior && excluded.isNotEmpty()
         val crashed = "crash" in behavior
         val skipped = crashed || "skipAll" in behavior
         val result = if (failed) "<failure/>" else if (skipped) "<skipped/>" else ""
@@ -492,11 +555,14 @@ internal object RunnerTestProcess {
                 <system-out>MUTATION_HIT 3</system-out>
             </testsuite>"""
         if ("noXml" !in behavior) {
-            val xml = directory.resolve("test-results/jvmTest/TEST-Boundary.xml")
-            xml.parentFile.mkdirs()
-            xml.writeText(if ("brokenXml" in behavior) document.removeSuffix("</testsuite>") else document)
+            val documents = mapOf(
+                "Boundary" to if ("brokenXml" in behavior) document.removeSuffix("</testsuite>") else document,
+                "Slow" to """<testsuite tests="1"><testcase classname="Slow" name="slow" time="5"/></testsuite>""",
+            )
+            files.results.mkdirs()
+            for (name in classes - excluded) files.results.resolve("TEST-$name.xml").writeText(documents.getValue(name))
         }
-        if (failed || crashed) directory.resolve("mutation/jvm-test-run-failed").createNewFile()
+        if (failed || crashed) files.failure.createNewFile()
         val failedTask = when {
             failed || crashed || "postTestFails" in behavior -> ":shared:jvmTest"
             "otherTaskFails" in behavior -> ":shared:compileKotlinJvm"

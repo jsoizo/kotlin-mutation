@@ -14,8 +14,6 @@ import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
 
-internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
-
 internal fun configureWorker(project: Project) {
     val compilerJar = compilerResource(project.getKotlinPluginVersion())
     val mutationTarget = mutationTargets(project).single { it.name == project.property(TARGET_PROPERTY) }
@@ -52,9 +50,17 @@ internal fun configureWorker(project: Project) {
     }
     project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java).configure { task ->
         task.reports.junitXml.required.set(true)
-        task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
+        val files = TestRunFiles(File(project.providers.gradleProperty(TEST_RUN_PROPERTY).get()))
+        task.reports.junitXml.outputLocation.set(files.results)
+        task.reports.html.outputLocation.set(files.htmlReport)
+        task.binaryResultsDirectory.set(files.binaryResults)
         task.ignoreFailures = false
-        val failureRecorder = TestRunFailureRecorder(testRunFailureFile(work, target))
+        if (files.excludedTests.exists()) {
+            files.excludedTests.readLines().filter { it.isNotEmpty() }
+                // The results of a Kotlin/Native test start with the name of the task
+                .forEach { task.filter.excludeTestsMatching(it.removePrefix("${task.name}.")) }
+        }
+        val failureRecorder = TestRunFailureRecorder(files.failure)
         task.addTestListener(failureRecorder)
         val environment = mapOf(
             ACTIVE_ID_ENV to project.providers.gradleProperty(ACTIVE_ID_PROPERTY).get(),

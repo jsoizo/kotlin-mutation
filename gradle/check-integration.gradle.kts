@@ -71,6 +71,8 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"),
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
+                "workers" to verdicts,
+                "slow-tests" to verdicts,
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
             )
         } else {
@@ -81,6 +83,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
 
         fun verifyScenario(scenario: String, expectedStatuses: List<String>) {
             Files.deleteIfExists(reportFile.toPath())
+            output.resolve("jvm").deleteRecursively()
             val postTestRun = if (scenario == "post-test-failure") {
                 Files.deleteIfExists(output.resolve("post-test-baseline").toPath())
                 UUID.randomUUID().toString()
@@ -104,6 +107,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     )
                     if (offline) args("--offline")
                     if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
+                    if (scenario == "workers") args("-Pmutation.workers=2")
                     postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
                     environment("MUTATION_FIXTURE_VALUE", "environment value")
@@ -159,6 +163,16 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     else -> listOf("integration.LimitsTest.checksBoundary()[jvm]")
                 }
                 requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
+            }
+            if (scenario in setOf("workers", "slow-tests")) {
+                val logs = output.resolve("jvm").list().orEmpty().toSet() - "build.log"
+                val (killed, survived) = mutants.filter { it["status"] != "NO_COVERAGE" }.sortedBy { it["status"] as String }.map { it["id"] }
+                val expectedLogs = if (scenario == "workers") {
+                    setOf("0.log", "0-worker-1.log", "$killed.log", "$survived.log")
+                } else {
+                    setOf("0.log", "0-split.log", "0-split-slow.log", "$killed.log", "$survived.log", "$survived-slow.log")
+                }
+                requireOutcome(logs == expectedLogs) { "$scenario expected the logs $expectedLogs, got $logs." }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
             requireOutcome(result.exitValue == expectedExit) {

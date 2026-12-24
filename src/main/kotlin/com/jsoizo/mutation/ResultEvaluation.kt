@@ -7,7 +7,7 @@ internal fun evaluateCompletedTestRun(
     hits: Set<Int>,
     log: String,
 ): TestExecution {
-    val (tests, failedTests) = testResults
+    val (tests, failedTests, _) = testResults
     return when {
         exitCode == 1 && failedTests.isNotEmpty() ->
             TestExecution.Failed(log, hits, tests, KillCause.TestFailures(failedTests))
@@ -37,11 +37,41 @@ internal fun evaluateBaseline(run: TestExecution, manifestIds: Set<Int>, sitesUn
     is TestExecution.Timeout -> BaselineResult.Timeout(run.log, run.timeoutSeconds)
 }
 
+/** Combines the parts of one test run. Only the last part can have failed. */
+internal fun combineParts(parts: List<TestExecution>): TestExecution {
+    val passed = parts.dropLast(1).filterIsInstance<TestExecution.Passed>()
+    val hits = passed.flatMap { it.hits }.toSet()
+    fun allTests(tests: Map<TestCase, Int>) = (passed.map { it.tests } + tests).flatMap { it.entries }
+        .groupingBy { it.key }.fold(0) { count, entry -> count + entry.value }
+    return when (val last = parts.last()) {
+        is TestExecution.Passed -> last.copy(hits = last.hits + hits, tests = allTests(last.tests))
+        is TestExecution.Failed -> last.copy(hits = last.hits + hits, tests = allTests(last.tests))
+        is TestExecution.Timeout -> last.copy(hits = last.hits + hits)
+        is TestExecution.Error -> last
+    }
+}
+
+/** Combines the baselines of workers that ran at the same time. */
+internal fun combineBaselines(results: List<BaselineResult>): BaselineResult {
+    val passed = results.filterIsInstance<BaselineResult.Passed>()
+    val failure = results.firstOrNull { it !is BaselineResult.Passed }
+    return when {
+        failure is BaselineResult.Error && passed.isNotEmpty() ->
+            failure.copy(reason = "${failure.reason} in one of ${results.size} workers")
+        failure != null -> failure
+        passed.any { it.tests != passed.first().tests } ->
+            BaselineResult.Error("test inventory differs between the workers", passed.first().log)
+        else -> passed.first().copy(hits = passed.flatMapTo(mutableSetOf()) { it.hits })
+    }
+}
+
+/** A failure in the first part of the tests skips the classes in [slowTests]. */
 internal fun evaluateMutant(
     run: TestExecution,
     baseline: BaselineResult.Passed,
     activeId: Int,
     sitesUnchanged: Boolean,
+    slowTests: Set<String> = emptySet(),
 ): MutationVerdict {
     val unexpectedHit = if (run is TestExecution.Recorded && run.hits != setOf(activeId)) {
         "expected hit for $activeId, found ${run.hits.sorted()}"
@@ -64,7 +94,8 @@ internal fun evaluateMutant(
             }
         }
         is TestExecution.Failed -> {
-            val inventoryChanged = unexpectedHit == null && run.tests != baseline.tests
+            val inventoryChanged = unexpectedHit == null && run.tests != baseline.tests &&
+                run.tests != baseline.tests.filterKeys { it.className !in slowTests }
             if (invalidation == null) {
                 MutationVerdict.Killed(run.log, run.cause, inventoryChanged)
             } else {

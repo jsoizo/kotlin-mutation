@@ -8,10 +8,16 @@ import java.nio.file.Path
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 internal data class TestCase(val className: String, val name: String, val skipped: Boolean)
 
-internal data class TestResults(val tests: Map<TestCase, Int>, val failedTests: List<String>)
+internal data class TestResults(
+    val tests: Map<TestCase, Int>,
+    val failedTests: List<String>,
+    val classDurations: Map<String, Duration>,
+)
 
 internal fun deleteTestResults(directory: Path) = xmlFiles(directory).forEach { Files.delete(it) }
 
@@ -28,10 +34,11 @@ internal fun readTestResults(directory: Path): TestResults {
     return TestResults(
         tests = records.groupingBy { it.testCase }.eachCount(),
         failedTests = records.filter { it.failure || it.error }.map { "${it.testCase.className}.${it.testCase.name}" }.sorted(),
+        classDurations = records.groupingBy { it.testCase.className }.fold(Duration.ZERO) { sum, record -> sum + record.duration },
     )
 }
 
-private data class TestRecord(val testCase: TestCase, val failure: Boolean, val error: Boolean)
+private data class TestRecord(val testCase: TestCase, val failure: Boolean, val error: Boolean, val duration: Duration)
 
 private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
     val suite = parser.parse(path.toFile()).documentElement
@@ -48,6 +55,7 @@ private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
             TestCase(element.getAttribute("classname"), element.getAttribute("name"), skipped = "skipped" in tags),
             failure = "failure" in tags,
             error = "error" in tags,
+            duration = element.getAttribute("time").toDoubleOrNull()?.seconds ?: Duration.ZERO,
         )
     }
     val counts = mapOf(

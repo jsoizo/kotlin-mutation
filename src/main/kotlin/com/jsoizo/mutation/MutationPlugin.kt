@@ -57,11 +57,18 @@ class MutationPlugin : Plugin<Project> {
         val targets = available.filter { selection == null || it.name in selection }
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
         require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
+        val requestedWorkers = project.providers.gradleProperty("mutation.workers").orNull?.toInt() ?: 1
+        require(requestedWorkers > 0) { "mutation.workers must be positive" }
+        // Every Gradle build with its own project cache compiles them again, into the same directories
+        val sharesBuilds = project.gradle.includedBuilds.isNotEmpty() || project.rootDir.resolve("buildSrc").exists()
+        if (sharesBuilds && requestedWorkers > 1) {
+            project.logger.warn("Using 1 worker, because mutation.workers does not support buildSrc and included builds.")
+        }
+        val workers = if (sharesBuilds) 1 else requestedWorkers
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
         val invocation = GradleInvocation(
             gradleHome = checkNotNull(project.gradle.gradleHomeDir),
             rootDir = project.rootDir,
-            output = output,
             workerPath = project.path,
             start = project.gradle.startParameter,
         )
@@ -70,8 +77,8 @@ class MutationPlugin : Plugin<Project> {
         val reportTargets = targets.associate { mutationTarget ->
             val target = mutationTarget.name
             val result = MutationRunner(
-                target, work, output, invocation.commandFor(mutationTarget),
-                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout,
+                target, work, output, { cache, testRun -> invocation.commandFor(mutationTarget, cache, testRun) },
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout, workers,
             ).run()
             val report = result.toReport()
             report.skippedSources.forEach { path ->
