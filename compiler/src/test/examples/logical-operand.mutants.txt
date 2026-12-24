@@ -1,0 +1,20 @@
+2:36 LogicalOperator  a && b → a
+2:36 LogicalOperator  a && b → b
+3:38 LogicalOperator  a /* || */ || b → a
+3:38 LogicalOperator  a /* || */ || b → b
+4:62 LogicalOperator  (a || b) && c → (a || b)
+4:62 LogicalOperator  (a || b) && c → c
+4:62 LogicalOperator  (a || b) && c && (b || !d) → (a || b) && c
+4:62 LogicalOperator  (a || b) && c && (b || !d) → (b || !d)
+4:63 LogicalOperator  a || b → a
+4:63 LogicalOperator  a || b → b
+4:80 LogicalOperator  b || !d → b
+4:80 LogicalOperator  b || !d → !d
+5:27 LogicalOperator  l.any { it > 0 || it < -5 } && (l).contains(0) → l.any { it > 0 || it < -5 }
+5:27 LogicalOperator  l.any { it > 0 || it < -5 } && (l).contains(0) → (l).contains(0)
+5:35 LogicalOperator  it > 0 || it < -5 → it > 0
+5:35 LogicalOperator  it > 0 || it < -5 → it < -5
+6:51 LogicalOperator  i < a && i < b → i < a
+6:51 LogicalOperator  i < a && i < b → i < b
+9:69 LogicalOperator  a || b → a
+9:69 LogicalOperator  a || b → b

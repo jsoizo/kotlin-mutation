@@ -1,0 +1,33 @@
+6:5 CallRemoval  require(size > 0) { "size" } → Unit
+7:5 CallRemoval  record(next()) → Unit
+12:14 CallRemoval  numbers.add(2) → Unit
+12:34 CallRemoval  numbers.remove(1) → Unit
+17:19 CallRemoval  log.clear() → Unit
+19:15 CallRemoval  name() → Unit
+27:12 CallRemoval  log.add(0) → Unit
+28:28 CallRemoval  super.start() → Unit
+28:43 CallRemoval  (callback)() → Unit
+28:57 CallRemoval  callback.invoke() → Unit
+29:18 CallRemoval  log.clear() → Unit
+32:29 CallRemoval  log.clear() → Unit
+33:12 CallRemoval  log.add(1) → Unit
+34:25 CallRemoval  log.add(i) → Unit
+37:25 CallRemoval  log.add(2) → Unit
+37:47 CallRemoval  log.clear() → Unit
+38:15 CallRemoval  log.add(6 / n) → Unit
+38:55 CallRemoval  log.add(4) → Unit
+43:26 CallRemoval  it.clear() → Unit
+44:5 CallRemoval  listOf(1).forEach { log.add(it) } → Unit
+44:25 CallRemoval  log.add(it) → Unit
+45:5 CallRemoval  log send 2 → Unit
+49:33 CallRemoval  l.forEach { if (it > 1) return it } → Unit
+50:33 CallRemoval  l.forEach { if (it > 2) return it } → Unit
+51:35 CallRemoval  l.forEach { if (it > 3) return it } → Unit
+53:5 CallRemoval  l.forEach { if (it > 4) return it } → Unit
+56:60 CallRemoval  l.forEach { if (it > 5) return it } → Unit
+57:40 CallRemoval  l.forEach { if (it > 6) return it } → Unit
+72:33 CallRemoval  start() → Unit
+73:33 CallRemoval  loops() → Unit
+74:34 CallRemoval  nested(1) → Unit
+75:38 CallRemoval  nested(0) → Unit
+76:32 CallRemoval  stop() → Unit

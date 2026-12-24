@@ -1,0 +1,58 @@
+11:9 ConditionalExpression  later(a < b) && (later(a == 0) || !later(b > 5)) → false
+11:9 ConditionalExpression  later(a < b) && (later(a == 0) || !later(b > 5)) → true
+11:9 LogicalOperator  later(a < b) && (later(a == 0) || !later(b > 5)) → later(a < b)
+11:9 LogicalOperator  later(a < b) && (later(a == 0) || !later(b > 5)) → (later(a == 0) || !later(b > 5))
+11:26 LogicalOperator  later(a == 0) || !later(b > 5) → later(a == 0)
+11:26 LogicalOperator  later(a == 0) || !later(b > 5) → !later(b > 5)
+11:32 EqualityOperator  a == 0 → a != 0
+11:73 ConditionalExpression  later(a >= 9) → false
+11:73 ConditionalExpression  later(a >= 9) → true
+15:12 EqualityOperator  suspended.size != 0 → suspended.size == 0
+19:38 LogicalOperator  (a < b || b < c) && !(a == c) → (a < b || b < c)
+19:38 LogicalOperator  (a < b || b < c) && !(a == c) → !(a == c)
+19:38 LogicalOperator  (a < b || b < c) && !(a == c) && (c > 0 || a > 0 && b > 0) → (a < b || b < c) && !(a == c)
+19:38 LogicalOperator  (a < b || b < c) && !(a == c) && (c > 0 || a > 0 && b > 0) → (c > 0 || a > 0 && b > 0)
+19:39 LogicalOperator  a < b || b < c → a < b
+19:39 LogicalOperator  a < b || b < c → b < c
+19:72 LogicalOperator  c > 0 || a > 0 && b > 0 → c > 0
+19:72 LogicalOperator  c > 0 || a > 0 && b > 0 → a > 0 && b > 0
+19:81 LogicalOperator  a > 0 && b > 0 → a > 0
+19:81 LogicalOperator  a > 0 && b > 0 → b > 0
+21:9 ConditionalExpression  values.any { it > 1 || it == a } && values.none { it < 0 } → false
+21:9 ConditionalExpression  values.any { it > 1 || it == a } && values.none { it < 0 } → true
+21:9 LogicalOperator  values.any { it > 1 || it == a } && values.none { it < 0 } → values.any { it > 1 || it == a }
+21:9 LogicalOperator  values.any { it > 1 || it == a } && values.none { it < 0 } → values.none { it < 0 }
+21:22 LogicalOperator  it > 1 || it == a → it > 1
+21:22 LogicalOperator  it > 1 || it == a → it == a
+21:84 EqualityOperator  it != 2 → it == 2
+23:47 ConditionalExpression  a > 1 && (if (a < 5) a != 3 else a in 7..8) → false
+23:47 ConditionalExpression  a > 1 && (if (a < 5) a != 3 else a in 7..8) → true
+23:47 LogicalOperator  a > 1 && (if (a < 5) a != 3 else a in 7..8) → a > 1
+23:47 LogicalOperator  a > 1 && (if (a < 5) a != 3 else a in 7..8) → (if (a < 5) a != 3 else a in 7..8)
+23:61 ConditionalExpression  a < 5 → false
+23:61 ConditionalExpression  a < 5 → true
+23:68 EqualityOperator  a != 3 → a == 3
+23:80 EqualityOperator  a in 7..8 → a !in 7..8
+26:16 LogicalOperator  a < 1 && values.removeAt(0) <= values.removeAt(0) → a < 1
+26:16 LogicalOperator  a < 1 && values.removeAt(0) <= values.removeAt(0) → values.removeAt(0) <= values.removeAt(0)
+29:62 ConditionalExpression  a > 1 && check(a) → false
+29:62 LogicalOperator  a > 1 && check(a) → a > 1
+29:62 LogicalOperator  a > 1 && check(a) → check(a)
+29:86 ConditionalExpression  !check(a) → false
+31:25 LogicalOperator  a > 1 || a == 0 → a > 1
+31:25 LogicalOperator  a > 1 || a == 0 → a == 0
+33:23 ConditionalExpression  flag && a <= 1 → false
+33:23 ConditionalExpression  flag && a <= 1 → true
+33:23 LogicalOperator  flag && a <= 1 → flag
+33:23 LogicalOperator  flag && a <= 1 → a <= 1
+35:27 ConditionalExpression  try { 2 / a > 1 } catch (e: ArithmeticException) { a !is Int } → false
+35:27 ConditionalExpression  try { 2 / a > 1 } catch (e: ArithmeticException) { a !is Int } → true
+35:78 EqualityOperator  a !is Int → a is Int
+39:13 ConditionalExpression  i == a || i > b → false
+39:13 LogicalOperator  i == a || i > b → i == a
+39:13 LogicalOperator  i == a || i > b → i > b
+41:13 ConditionalExpression  i < a || !(i <= b - 1) → false
+41:13 ConditionalExpression  i < a || !(i <= b - 1) → true
+41:13 LogicalOperator  i < a || !(i <= b - 1) → i < a
+41:13 LogicalOperator  i < a || !(i <= b - 1) → !(i <= b - 1)
+41:60 ConditionalExpression  i == 2 → false

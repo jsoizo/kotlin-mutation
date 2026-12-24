@@ -1,0 +1,25 @@
+8:30 RangeOperator  (a)..(b) → (a)..<(b)
+9:28 RangeOperator  a /* .. */ ..< b → a /* .. */ .. b
+10:33 RangeOperator  (until) until b → (until) .. b
+11:30 RangeOperator  a..b → a..<b
+12:35 RangeOperator  a until b → a .. b
+13:30 RangeOperator  a..<b → a..b
+14:30 RangeOperator  a..b → a..<b
+15:30 RangeOperator  a until b → a .. b
+16:33 RangeOperator  a..<b → a..b
+18:40 RangeOperator  number..last.number → number..<last.number
+19:42 RangeOperator  number..<end.number → number..end.number
+21:29 RangeOperator  a shl 1 until b → (a shl 1) .. b
+23:31 RangeOperator  a `until` b → a .. b
+33:29 RangeOperator  seen("a", 0)..seen("b", 2) → seen("a", 0)..<seen("b", 2)
+34:30 RangeOperator  seen("c", 0) until seen("d", 4) → seen("c", 0) .. seen("d", 4)
+35:35 RangeOperator  seen("f", 0)..<seen("g", 2) → seen("f", 0)..seen("g", 2)
+36:54 RangeOperator  0..i → 0..<i
+37:31 RangeOperator  3 until seen("h", 3) → 3 .. seen("h", 3)
+38:33 RangeOperator  Int.MAX_VALUE - 1..Int.MAX_VALUE → Int.MAX_VALUE - 1..<Int.MAX_VALUE
+39:33 RangeOperator  Int.MIN_VALUE until Int.MIN_VALUE → Int.MIN_VALUE .. Int.MIN_VALUE
+40:41 RangeOperator  UInt.MAX_VALUE - 1u..UInt.MAX_VALUE → UInt.MAX_VALUE - 1u..<UInt.MAX_VALUE
+41:35 RangeOperator  0..(if (2 >= 2) 1 else 0) → 0..<(if (2 >= 2) 1 else 0)
+42:38 RangeOperator  seen("i", 0)..seen("j", 3L) → seen("i", 0)..<seen("j", 3L)
+43:44 RangeOperator  seen("l", 'a')..<seen("m", 'c') → seen("l", 'a')..seen("m", 'c')
+44:18 RangeOperator  seen("o", 1)..seen("p", 3) → seen("o", 1)..<seen("p", 3)

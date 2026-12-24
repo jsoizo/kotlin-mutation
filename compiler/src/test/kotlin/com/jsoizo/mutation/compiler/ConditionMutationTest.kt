@@ -10,69 +10,8 @@ class ConditionMutationTest {
     lateinit var directory: File
 
     @Test
-    fun fixesConditionsToTrueOnlyWhenAnotherSideFollows() {
-        val changes = changes(
-            "condition",
-            """
-                fun withElse(a: Boolean) = if (a) 1 else 2
-                fun withoutElse(b: Int) { if ((b == 1)) println() }
-                fun chain(c: Boolean, d: Boolean) = if (c) 1 else if (d) 2 else 3
-                fun openChain(e: Boolean, f: List<Int>) { if (e) println(1) else if (f.isEmpty()) println(2) }
-                fun constant() = if (true) 1 else 2
-                fun loop(g: Boolean) { while (g) println() }
-            """,
-        )
-
-        assertEquals(
-            listOf(
-                "a" to "false", "a" to "true",
-                "b == 1" to "false",
-                "c" to "false", "c" to "true", "d" to "false", "d" to "true",
-                "e" to "false", "e" to "true", "f.isEmpty()" to "false",
-                "true" to "false",
-            ),
-            changes,
-        )
-    }
-
-    @Test
     fun keepsOneOfTwoOperandsWithTheSameText() {
         assertEquals(listOf("a && a" to "a"), changes("logical-operand", "fun same(a: Boolean) = a && a"))
-    }
-
-    @Test
-    fun fixesWhenBranchesToFalseUnlessNothingElseCanMatch() {
-        val changes = changes(
-            "condition",
-            """
-                sealed interface Shape { object Dot : Shape; class Box(val size: Int) : Shape }
-                enum class Light { RED, GREEN }
-                fun withElse(a: Boolean, b: Boolean) = when { a -> 1; b -> 2; else -> 3 }
-                fun withoutElse(c: Boolean, n: Int) { when { c -> println() }; when (n) { 5 -> println() } }
-                fun subject(x: Any, l: List<Any>) = when (x) {
-                    1, 2, /* 0, */ 3 -> 1
-                    in l, !in l -> 2
-                    is String if x.length > 1 && l.isEmpty() -> 3
-                    !is Int -> 4
-                    else -> 5
-                }
-                fun commaWithWrittenOr(p: Boolean, q: Boolean) = when (true) { (p || q), !p -> 1; else -> 2 }
-                fun sealedExpression(s: Shape) = when (s) { is Shape.Dot -> 0; is Shape.Box -> s.size }
-                fun sealedStatement(s: Shape) { when (s) { is Shape.Dot -> println(); is Shape.Box -> println() } }
-                fun sealedWithElse(s: Shape) = when (s) { is Shape.Dot -> 0; else -> 1 }
-                fun enumExpression(l: Light) = when (l) { Light.RED -> 0; Light.GREEN -> 1 }
-                fun enumStatement(l: Light) { when (l) { Light.RED -> println(); Light.GREEN -> println() } }
-                fun booleanExpression(d: Boolean) = when (d) { true -> 0; false -> 1 }
-            """,
-        )
-
-        assertEquals(
-            listOf(
-                "a", "b", "c", "5", "1, 2, /* 0, */ 3", "in l, !in l", "is String if x.length > 1 && l.isEmpty()", "!is Int",
-                "(p || q), !p", "is Shape.Dot",
-            ).map { it to "false" },
-            changes,
-        )
     }
 
     @Test
@@ -86,95 +25,94 @@ class ConditionMutationTest {
     }
 
     @Test
-    fun distinguishesAnExplicitElseFromTheGeneratedExhaustivenessFallback() {
-        assertEquals(
-            listOf("a" to "false", "true" to "false"),
-            changes(
-                "condition",
-                """
-                    fun noWhenBranchMatchedException() = 0
-                    fun throwNoWhenBranchMatchedException() = 0
-                    fun f(a: Boolean) = when { a -> 1; else -> noWhenBranchMatchedException() }
-                    fun g(a: Boolean) = when (a) { true -> 1; else -> throwNoWhenBranchMatchedException() }
-                """,
-            ),
-        )
-    }
-
-    @Test
-    fun keepsOneOperandOfWrittenLogicalOperators() {
+    fun skipsLoopsAndWhensWhereNothingElseCanMatch() {
         val changes = changes(
-            "logical-operand",
+            "condition",
             """
-                fun both(a: Boolean, b: Boolean) = a && b
-                fun either(a: Boolean, b: Boolean) = a /* || */ || b
-                fun nested(a: Boolean, b: Boolean, c: Boolean) = (a || b) && c && (b || !c)
-                fun calls(l: List<Int>) = l.any { it > 0 || it < -5 } && (l).isNotEmpty()
-                fun loop(a: Boolean, b: Boolean) { while (a && b) println() }
-                fun comma(x: Int) = when (x) { 1, 2 -> true; else -> false }
-                fun guard(x: Any, a: Boolean, b: Boolean) = when (x) { is String if a || b -> 1; else -> 2 }
-                fun simpleGuard(x: Any, a: Boolean) = when (x) { is String if a -> 1; else -> 2 }
+                sealed interface Shape { object Dot : Shape; class Box(val size: Int) : Shape }
+                enum class Light { RED, GREEN }
+                fun loop(a: Boolean) { while (a) println() }
+                fun sealedExpression(s: Shape) = when (s) { is Shape.Dot -> 0; is Shape.Box -> s.size }
+                fun sealedStatement(s: Shape) { when (s) { is Shape.Dot -> println(); is Shape.Box -> println() } }
+                fun enumExpression(l: Light) = when (l) { Light.RED -> 0; Light.GREEN -> 1 }
+                fun enumStatement(l: Light) { when (l) { Light.RED -> println(); Light.GREEN -> println() } }
+                fun booleanExpression(d: Boolean) = when (d) { true -> 0; false -> 1 }
             """,
         )
 
+        assertEquals(emptyList(), changes)
+    }
+
+    @Test
+    fun evaluatesTheConditionAndTheLeftOperandThatAMutantIgnores() {
+        val program = compile(
+            directory,
+            operators = listOf("condition", "logical-operand"),
+            jvm = """
+                val evaluated = mutableListOf<String>()
+                fun seen(name: String, value: Boolean): Boolean { evaluated += name; return value }
+                fun print(name: String, value: Any) {
+                    println(name + " " + value + " " + evaluated.joinToString(""))
+                    evaluated.clear()
+                }
+                fun main() {
+                    print("if", if (seen("a", true)) 1 else 2)
+                    print("else", if (seen("b", false)) 1 else 2)
+                    print("and", seen("c", true) && seen("d", false))
+                    print("skippedAnd", seen("e", false) && seen("f", true))
+                    print("or", seen("g", false) || seen("h", true))
+                    print("skippedOr", seen("i", true) || seen("j", false))
+                    print("chain", if (seen("k", false)) 1 else if (seen("l", true)) 2 else 3)
+                    print("guard", when (val x: Any = "ab") { is String if seen("m", x.length > 1) -> 1; else -> 2 })
+                }
+            """.trimIndent(),
+        )
+
+        val outputs = program.manifest.map { it.text("replacement") to program.run(it.id).output }
+        val original = listOf(
+            "if 1 a", "else 2 b", "and false cd", "skippedAnd false e", "or true gh", "skippedOr true i", "chain 2 kl", "guard 1 m",
+        )
+        assertEquals(original, program.run(mutationId = 0).output)
         assertEquals(
             listOf(
-                "a && b" to "a", "a && b" to "b",
-                "a /* || */ || b" to "a", "a /* || */ || b" to "b",
-                "(a || b) && c" to "(a || b)", "(a || b) && c" to "c",
-                "(a || b) && c && (b || !c)" to "(a || b) && c", "(a || b) && c && (b || !c)" to "(b || !c)",
-                "a || b" to "a", "a || b" to "b",
-                "b || !c" to "b", "b || !c" to "!c",
-                "l.any { it > 0 || it < -5 } && (l).isNotEmpty()" to "l.any { it > 0 || it < -5 }",
-                "l.any { it > 0 || it < -5 } && (l).isNotEmpty()" to "(l).isNotEmpty()",
-                "it > 0 || it < -5" to "it > 0", "it > 0 || it < -5" to "it < -5",
-                "a && b" to "a", "a && b" to "b",
-                "a || b" to "a", "a || b" to "b",
+                "false" to listOf("if 2 a"), "true" to emptyList(),
+                "false" to emptyList(), "true" to listOf("else 1 b"),
+                """seen("c", true)""" to listOf("and true c"), """seen("d", false)""" to emptyList(),
+                """seen("e", false)""" to emptyList(), """seen("f", true)""" to listOf("skippedAnd true ef"),
+                """seen("g", false)""" to listOf("or false g"), """seen("h", true)""" to emptyList(),
+                """seen("i", true)""" to emptyList(), """seen("j", false)""" to listOf("skippedOr false ij"),
+                "false" to emptyList(), "true" to listOf("chain 1 k"), "false" to listOf("chain 3 kl"), "true" to emptyList(),
+                "false" to listOf("guard 2 m"),
             ),
-            changes,
+            outputs.map { (replacement, output) -> replacement to output - original.toSet() },
         )
     }
 
     @Test
-    fun negatesChecksOutsideOfConditions() {
-        val manifest = compile(
+    fun reachesAMutantOnlyWhenItCanChangeTheResult() {
+        val program = compile(
             directory,
-            operators = listOf("negation"),
+            operators = listOf("condition", "logical-operand"),
             jvm = """
-                class Flag { operator fun not() = this }
-                fun equality(a: Int, b: Int) = listOf(a == b, (a) /* != */ != (b))
-                fun identity(a: Any?, b: Any?) = listOf(a === b, a !== b, a.hashCode() == b?.hashCode())
-                fun type(a: Any) = listOf(a is String, (a) !is String)
-                fun range(a: Int, l: List<Int>) = listOf(a in l, l.size !in 1..a)
-                fun not(a: Boolean, l: List<Int>) = listOf(!a, !l.isEmpty(), ! (a || l.isEmpty()), !!a, a.not())
-                fun whole(a: Int, b: Int) = !(a == b) || listOf((a == b).not()).isEmpty()
-                fun loop(l: MutableList<Int>) { while (!l.isEmpty()) l.removeAt(0) }
-                fun branchResult(a: Boolean, b: Int) = if (a) b == 1 else b == 2
-                fun custom(flag: Flag) = !flag
+                fun results(yes: Boolean, no: Boolean, other: Boolean) = listOf(
+                    if (yes) 1 else 2, if (no) 1 else 2,
+                    when { yes -> 1; else -> 2 }, when { no -> 1; else -> 2 },
+                    yes && other, no && other,
+                    yes || other, no || other,
+                )
+                fun main() = println(results(yes = true, no = false, other = true))
             """.trimIndent(),
-        ).manifest
+        )
 
+        val hits = program.run(mutationId = 0).hits
         assertEquals(
             listOf(
-                Triple("EqualityOperator", "a == b", "a != b"),
-                Triple("EqualityOperator", "(a) /* != */ != (b)", "(a) /* != */ == (b)"),
-                Triple("EqualityOperator", "a === b", "a !== b"),
-                Triple("EqualityOperator", "a !== b", "a === b"),
-                Triple("EqualityOperator", "a.hashCode() == b?.hashCode()", "a.hashCode() != b?.hashCode()"),
-                Triple("EqualityOperator", "a is String", "a !is String"),
-                Triple("EqualityOperator", "(a) !is String", "(a) is String"),
-                Triple("EqualityOperator", "a in l", "a !in l"),
-                Triple("EqualityOperator", "l.size !in 1..a", "l.size in 1..a"),
-                Triple("BooleanLiteral", "!a", "a"),
-                Triple("BooleanLiteral", "!l.isEmpty()", "l.isEmpty()"),
-                Triple("BooleanLiteral", "! (a || l.isEmpty())", "(a || l.isEmpty())"),
-                Triple("BooleanLiteral", "!!a", "!a"),
-                Triple("EqualityOperator", "a == b", "a != b"),
-                Triple("BooleanLiteral", "!l.isEmpty()", "l.isEmpty()"),
-                Triple("EqualityOperator", "b == 1", "b != 1"),
-                Triple("EqualityOperator", "b == 2", "b != 2"),
+                "yes" to "false", "no" to "true",
+                "yes" to "false",
+                "yes && other" to "yes", "no && other" to "other",
+                "yes || other" to "other", "no || other" to "no",
             ),
-            manifest.map { Triple(it.text("mutatorName"), it.text("original"), it.text("replacement")) },
+            program.manifest.filter { it.id in hits }.changes(),
         )
     }
 

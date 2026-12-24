@@ -1,0 +1,20 @@
+3:39 EqualityOperator  a == b → a != b
+3:47 EqualityOperator  (a) /* != */ != (b) → (a) /* != */ == (b)
+4:41 EqualityOperator  a === b → a !== b
+4:50 EqualityOperator  a !== b → a === b
+4:59 EqualityOperator  a.hashCode() == b?.hashCode() → a.hashCode() != b?.hashCode()
+5:27 EqualityOperator  a is String → a !is String
+5:40 EqualityOperator  (a) !is String → (a) is String
+6:42 EqualityOperator  a in l → a !in l
+6:50 EqualityOperator  l.size !in 1..a → l.size in 1..a
+7:44 BooleanLiteral  !a → a
+7:48 BooleanLiteral  !l.isEmpty() → l.isEmpty()
+7:62 BooleanLiteral  ! (a || l.isEmpty()) → (a || l.isEmpty())
+7:84 BooleanLiteral  !!a → !a
+9:50 EqualityOperator  a == b → a != b
+10:51 BooleanLiteral  !l.isEmpty() → l.isEmpty()
+11:47 EqualityOperator  b == 1 → b != 1
+11:59 EqualityOperator  b == 2 → b != 2
+25:23 BooleanLiteral  !seen("a", true) → seen("a", true)
+25:43 EqualityOperator  seen("b", 1) == seen("c", 2) → seen("b", 1) != seen("c", 2)
+27:26 EqualityOperator  custom(flag) === flag → custom(flag) !== flag

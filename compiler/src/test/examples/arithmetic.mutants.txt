@@ -1,0 +1,11 @@
+4:36 ArithmeticOperator  seen("a", a) + seen("b", b) → seen("a", a) - seen("b", b)
+5:32 ArithmeticOperator  a - b → a + b
+6:24 ArithmeticOperator  -seen("c", a) → seen("c", a)
+7:21 ArithmeticOperator  a * 2 → a / 2
+7:21 ArithmeticOperator  a * 2 - -(a + 1) → a * 2 + -(a + 1)
+7:29 ArithmeticOperator  -(a + 1) → (a + 1)
+7:31 ArithmeticOperator  a + 1 → a - 1
+8:33 ArithmeticOperator  a /* + */ + (b) → a /* + */ - (b)
+13:24 ArithmeticOperator  1.5 * seen("d", 2) → 1.5 / seen("d", 2)
+14:22 ArithmeticOperator  seen("e", 7) / 2 → seen("e", 7) * 2
+15:22 ArithmeticOperator  seen("f", 7) % 2 → seen("f", 7) * 2

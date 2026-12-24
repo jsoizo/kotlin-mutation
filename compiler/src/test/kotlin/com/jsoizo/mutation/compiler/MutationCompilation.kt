@@ -22,19 +22,20 @@ import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty
 
-private val stdlib = File(Unit::class.java.protectionDomain.codeSource.location.toURI()).path
+internal val testedStdlib = System.getProperty("testedStdlib")
 
 internal class CompiledProgram(
     val manifest: List<JsonObject>,
     val skippedSources: List<String>,
-    private val classes: File,
+    val classes: File,
 ) {
     fun run(mutationId: Int?): ProgramRun {
         val hits = Files.createTempDirectory(classes.toPath().parent, "hits").toFile()
         val process = ProcessBuilder(
             File(System.getProperty("java.home"), "bin/java").path,
-            "-classpath", listOf(classes.path, stdlib).joinToString(File.pathSeparator), "JvmKt",
+            "-classpath", listOf(classes.path, testedStdlib).joinToString(File.pathSeparator), "JvmKt",
         ).redirectErrorStream(true).apply {
             environment() -= listOf("KOTLIN_MUTATION_ID", "KOTLIN_MUTATION_HITS")
             if (mutationId != null) {
@@ -70,7 +71,7 @@ internal fun compile(
     val log = ByteArrayOutputStream()
     val exitCode = K2JVMCompiler().exec(
         PrintStream(log),
-        "-no-stdlib", "-no-reflect", "-classpath", stdlib,
+        "-no-stdlib", "-no-reflect", "-classpath", testedStdlib,
         "-Xmulti-platform", "-Xfragments=common,jvm", "-Xfragment-refines=jvm:common",
         "-Xfragment-sources=" + sources.joinToString(",") { (fragment, file) -> "$fragment:${file.path}" },
         "-Xverify-ir=error", "-Xplugin=${plugin.path}",
@@ -117,18 +118,11 @@ internal fun CompiledProgram.assertMutantOutputs(
     )
 }
 
-/** Checks that the program prints [original] without a mutation, and returns the lines that each mutant prints instead. */
-internal fun CompiledProgram.changedLines(original: List<String>): List<Pair<String, List<String>>> {
-    assertEquals(original, run(mutationId = null).output)
-    val baseline = run(mutationId = 0)
-    assertEquals(original, baseline.output)
-    assertEquals(manifest.map { it.id }.toSet(), baseline.hits)
-    return manifest.map { mutation ->
-        val output = run(mutation.id).output
-        assertEquals(original.size, output.size, output.joinToString("\n"))
-        "${mutation.text("original")} → ${mutation.text("replacement")}" to output.filterIndexed { index, line -> line != original[index] }
-    }
-}
+@DisabledIfSystemProperty(
+    named = "kotlinVersion", matches = """2\.3\..*""",
+    disabledReason = "The operators of this test are compiled with Kotlin 2.5 and do not link with 2.3",
+)
+internal annotation class UsesTestPlugin
 
 /** Returns a plugin directory that runs [registrar], which must be a top-level class, instead of the packaged plugin. */
 internal fun testPlugin(directory: File, registrar: KClass<out TestOperatorsRegistrar>): File =

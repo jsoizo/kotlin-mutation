@@ -1,0 +1,18 @@
+4:12 AssignmentOperator  hidden += 4 → hidden -= 4
+5:25 UpdateOperator  hidden++ → hidden--
+9:46 UpdateOperator  i++ → i--
+10:45 UpdateOperator  --i → ++i
+11:37 UpdateOperator  i++ → i--
+12:41 UpdateOperator  counter?.count++ → counter?.count--
+15:5 UpdateOperator  i /* ++ */ ++ → i /* ++ */ --
+16:5 UpdateOperator  (counter).count++ → (counter).count--
+17:5 UpdateOperator  array[i++]-- → array[i++]++
+17:11 UpdateOperator  i++ → i--
+18:5 AssignmentOperator  counter.count /* += */ += 2 → counter.count /* += */ -= 2
+27:27 UpdateOperator  seen("p", counter).count++ → seen("p", counter).count--
+31:5 UpdateOperator  array[seen("i", 0)]++ → array[seen("i", 0)]--
+32:5 AssignmentOperator  array[seen("j", 1)] += seen("k", 2) → array[seen("j", 1)] -= seen("k", 2)
+35:5 AssignmentOperator  list[0] *= 2 → list[0] /= 2
+37:5 AssignmentOperator  counter.count /= 2 → counter.count *= 2
+38:5 AssignmentOperator  counter.count -= 1 → counter.count += 1
+41:11 AssignmentOperator  captured %= 4 → captured *= 4
