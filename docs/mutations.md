@@ -23,7 +23,7 @@ An operator is a rule that finds expressions and creates mutants from them. The 
 | [`elvis`](#elvis) | `?:` | Always use the right side | `LogicalOperator` |
 | [`safe-call`](#safe-call) | `?.` | Always return `null` | `OptionalChaining` |
 | [`safe-cast`](#safe-cast) | `as?` | Always return `null` | `SafeCast` |
-| [`call-removal`](#call-removal) | Calls whose value is unused | Skip the call | `CallRemoval` |
+| [`call-removal`](#call-removal) | Calls whose value is unused, including `list += x` and `map[k] = v` | Skip the call | `CallRemoval` |
 | [`boolean-literal`](#boolean-literal) | `true`, `false` | Flip | `BooleanLiteral` |
 | [`arithmetic`](#arithmetic) | `+`, `-`, `*`, `/`, `%`, unary `-` | Use another operation | `ArithmeticOperator` |
 | [`increment`](#increment) | `++`, `--`, `+=`, `-=`, `*=`, `/=`, `%=` | Use another operation | `UpdateOperator`, or `AssignmentOperator` for `+=` and the like |
@@ -170,12 +170,16 @@ Skips a call whose value is unused. The receiver and the arguments are not evalu
 | Code | Mutants |
 | --- | --- |
 | `list.add(x)` | `Unit` |
+| `list += x` | `Unit` |
+| `list[0] = x` | `Unit` |
 | `require(x > 0)` | `Unit` |
 | `list.forEach { println(it) }` | `list.forEach { println(it) }`: `Unit`; `println(it)`: `Unit` |
 | `val r = list.add(x)` | None |
+| `n = x` | None |
+| `list[0] += x` | None |
 | `error("x")` | None |
 
-The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of function values. It creates no mutant if:
+The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of function values. It also handles `a[k] = v`, which calls `set`, and `a += b`, `a -= b`, `a *= b`, `a /= b`, and `a %= b` where they call a function such as `plusAssign`. It creates no mutant if:
 
 - the value is used or returned. This includes expression bodies such as `fun close() = connection.close()`
 - the call returns `Nothing`, such as `error("x")`
@@ -183,7 +187,9 @@ The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of f
 - the call initializes a variable declared outside it, such as `run { y = 1 }` for `val y: Int`
 - without the call, a function that must return a value could end without one
 - the call is a constructor call
-- the call returns a value class, such as `Result` or `UInt`, and is the last expression in a `try`, a `catch`, or a branch. A branch counts only if the `if` chain ends with `else`, or the `when` has an `else` or is exhaustive
+- the code assigns a variable or a property. This includes `a += b` where it means `a = a + b`, such as `n += x`, `list[0] += x`, or `+=` on a `var` with a read-only list; `increment` handles the numeric ones
+- the code assigns an element of an array, such as `array[n++] = x` or `array.set(n++, x)`. Without `n++`, a loop could run forever. This applies to `Array`, `IntArray`, `UIntArray`, and the like
+- the call returns a value class, such as `Result` or `UInt`, and is the last expression in a `try`, a `catch`, or a branch. A branch counts only if the `if` chain ends with `else`, or the `when` has an `else` or is exhaustive. This does not apply to `a[k] = v`
 
 ### `boolean-literal`
 
@@ -289,6 +295,7 @@ Operators work independently, so one line can have several mutants:
 | `if (x < y) 1 else 2` | `x <= y`, `false`, `true` |
 | `if (p && x == y) list.add(x)` | `p && x == y`: `false`, `p`, `x == y`; `list.add(x)`: `Unit` |
 | `require(x > 0)` | `require(x > 0)`: `Unit`; `x > 0`: `x >= 0` |
+| `list[0] = x + y` | `list[0] = x + y`: `Unit`; `x + y`: `x - y` |
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 

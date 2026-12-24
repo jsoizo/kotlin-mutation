@@ -14,7 +14,7 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | `a ?: b` | Always use `b`; `a` is still evaluated |
 | `a?.b`, `a?.b()`, `a?.b = c` | Always return `null` without accessing `b`; `a` is still evaluated |
 | `a as? T` | Always return `null`; `a` is still evaluated |
-| Calls whose value is unused, such as `list.add(1)` or `require(x > 0)` | Skip the call and its arguments; the report shows `Unit` as the replacement |
+| Calls whose value is unused, such as `list.add(1)`, `list += 1`, `map[k] = v`, or `require(x > 0)` | Skip the call and its arguments; the report shows `Unit` as the replacement |
 | `true`, `false` | Flip the literal |
 | `+`, `-`, `*`, `/`, `%`, unary `-` on numeric primitives | `+` ↔ `-`, `*` ↔ `/`, `%` → `*`, `-x` → `x` |
 | `++`, `--` on numeric primitives | `++` ↔ `--`, both prefix and postfix |
@@ -125,7 +125,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 - Skips the branches of an exhaustive `when` without `else`, because no other branch could match.
 - Still evaluates a condition that is replaced with `true` or `false`, and the left operand when only the right operand of `&&` or `||` is kept, including their side effects.
 - Skips a `?.` or `as?` directly followed by `?:` or another `?.`, because the change to the later operator gives the same result: `a?.b ?: c` has one mutation, `c`.
-- Does not remove calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`. Assignments such as `list += x` and `map[k] = v` are not removed either.
+- Does not remove calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`. Assignments to variables, properties, and array elements, such as `array[i] = x`, are not removed either.
 - Can remove a call that a smart cast depends on, such as `require(x != null)`. On Native, a later use of `x` can then crash the whole test process.
 - Does not flip `true` in `while (true)`, flip the branches of an exhaustive `when` without `else`, or remove the sign of a literal such as `-1`.
 - Does not mutate arithmetic on `Char`, unsigned integers, or classes with their own operators.
