@@ -41,6 +41,7 @@ internal val mutationOperators = listOf(
     incrementOperator,
     rangeOperator,
     loopJumpOperator,
+    copyArgumentOperator,
 )
 
 internal class MutationOperator(
@@ -179,13 +180,14 @@ internal class MutationBuilder(
 
     /** Evaluates the arguments of [call] once, before every mutant of the expression, so that other calls can read them. */
     @OptIn(UnsafeDuringIrConstructionAPI::class)
-    fun moveArgumentsToTemporaries(call: IrCall): List<IrVariable> = call.arguments.mapIndexed { index, argument ->
+    fun moveArgumentsToTemporaries(call: IrCall): List<IrVariable?> = call.arguments.mapIndexed { index, argument ->
         val parameter = call.symbol.owner.parameters[index]
-        val value = checkNotNull(argument)
+        val value = argument ?: return@mapIndexed null
         val temporary = if (parameter.kind == IrParameterKind.DispatchReceiver) {
             // A null receiver from Java must fail only in the call, after the next argument is evaluated.
+            // With a default argument, the JVM passes the receiver to a static function and checks it first.
             // On the JVM, a protected function of another package is accessible only through the type of the subclass.
-            ir.irTemporary(value.withoutNullCheck(), irType = value.type)
+            ir.irTemporary(if (null in call.arguments) value else value.withoutNullCheck(), irType = value.type)
         } else {
             // The call converts each argument to the erased type of its parameter, so a wrong value fails at the same place
             ir.irTemporary(value, irType = parameter.type.eraseTypeParameters())
@@ -193,11 +195,19 @@ internal class MutationBuilder(
         temporary.also { call.arguments[index] = ir.irGet(it) }
     }
 
-    /** Calls [changedFunction] with the arguments of [call] instead of evaluating [current] while the mutant is active. */
-    fun callInstead(call: IrCall, changedFunction: IrSimpleFunctionSymbol, current: IrExpression): IrExpression {
+    /**
+     * Calls [changedFunction] with the arguments of [call] instead of evaluating [current] while the mutant is active.
+     * The argument at [omitted] is evaluated but not passed.
+     */
+    fun callInstead(
+        call: IrCall,
+        changedFunction: IrSimpleFunctionSymbol,
+        current: IrExpression,
+        omitted: Int? = null,
+    ): IrExpression {
         val operands = moveArgumentsToTemporaries(call)
         val changedCall = ir.irCall(changedFunction, call.type).apply {
-            operands.forEachIndexed { index, operand -> arguments[index] = ir.irGet(operand) }
+            operands.forEachIndexed { index, operand -> if (index != omitted) arguments[index] = operand?.let(ir::irGet) }
             call.typeArguments.forEachIndexed { index, type -> typeArguments[index] = type }
         }
         return ir.irIfThenElse(call.type, select(), changedCall, current)
@@ -205,7 +215,7 @@ internal class MutationBuilder(
 
     /** Uses the argument of [call] at [index] instead of evaluating [current] while the mutant is active. */
     fun useInstead(call: IrCall, index: Int, current: IrExpression): IrExpression {
-        val operand = moveArgumentsToTemporaries(call)[index]
+        val operand = checkNotNull(moveArgumentsToTemporaries(call)[index])
         return ir.irIfThenElse(call.type, select(), ir.irGet(operand).implicitCastIfNeededTo(call.type), current)
     }
 }

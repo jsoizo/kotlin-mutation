@@ -12,7 +12,7 @@ This document describes which mutants Kotlin Mutation creates, what each one doe
 
 ## Operators at a glance
 
-An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 13 operators.
+An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 14 operators.
 
 | Operator | Code | Change | `mutatorName` in reports |
 | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ An operator is a rule that finds expressions and creates mutants from them. The 
 | [`increment`](#increment) | `++`, `--`, `+=`, `-=`, `*=`, `/=`, `%=` | Use another operation | `UpdateOperator`, or `AssignmentOperator` for `+=` and the like |
 | [`range`](#range) | `..`, `..<`, `until` | Include or exclude the end | `RangeOperator` |
 | [`loop-jump`](#loop-jump) | `break`, `continue` | Swap | `LoopJump` |
+| [`copy-argument`](#copy-argument) | `copy` of a data class | Omit one argument | `CopyArgument` |
 
 ## Mutants
 
@@ -287,6 +288,23 @@ There is no mutant if later code needs what the swapped jump leaves out:
 - a check that a smart cast depends on
 - a `return` from a function that must return a value
 
+### `copy-argument`
+
+Omits one argument of the `copy` function of a data class, so the property keeps its old value.
+
+| Code | Mutants |
+| --- | --- |
+| `u.copy(name = n)` | `u.copy()` |
+| `u.copy(name = n, age = a)` | `u.copy(age = a)`, `u.copy(name = n)` |
+| `u.copy(n, a)` | `u.copy(age = a)`, `u.copy(n)` |
+
+The omitted argument is still evaluated, so its side effects remain. There is no mutant if:
+
+- the class has another function named `copy`, because the call without the argument could mean that function
+- the copy is unused, because `call-removal` already removes the call
+- an argument never returns a value, such as `copy(name = error("x"))`
+- the last argument is a lambda outside the parentheses
+
 ## Smart casts
 
 Some checks let later code use a value as non-null or as a more specific type. Changing such a check would make that code fail with a `NullPointerException` or a `ClassCastException`, which says little about the tests. `condition`, `logical-operand`, `negation`, and `boolean-literal` therefore create no mutant if the code that would newly run relies on the check.
@@ -319,7 +337,7 @@ Operators work independently, so one line can have several mutants:
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 
-Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, and `boolean-literal` list these cases.
+Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, `boolean-literal`, and `copy-argument` list these cases.
 
 ## How mutants are tested
 
