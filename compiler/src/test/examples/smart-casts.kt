@@ -78,6 +78,11 @@ fun superType(x: Any): String { if (x !is String) return "other"; return x.toStr
 fun inLambda(x: String?): Int { if (x == null) return 0; return run { x.length } }
 fun afterTry(x: String?): Int { try { if (x == null) return 0 } finally { println("finally") }; return x.length }
 fun doWhile(l: List<String?>): Int { val i = l.iterator(); var x: String?; do { x = i.next(); if (x == null) continue } while (x == null); return x.length }
+fun byStoredResult(x: String?): Int { val r = nullIfNull(x); if (r == null) return 0; return x.length }
+fun byResultSubject(x: String?) = when (nullIfNull(x)) { null -> 0; else -> x.length }
+fun bySafeCallOnResult(x: String?) = if (nullIfNull(x)?.length != null) x.length else 0
+fun comparedNotNull(x: String?): Int { if (x!! == "a") return 0; return x.length }
+fun branchResult(x: String?): String? = if (x == null) "none" else x
 
 fun show(name: String, call: () -> Any?) =
     println(name + " " + try { call() } catch (e: Throwable) { e::class.simpleName })
@@ -91,7 +96,7 @@ fun main() {
             ::side, ::otherSide, ::noCast, ::safeCallLength, ::stored, ::leaves, ::assigns, ::whenNull, ::whenVal, ::and, ::or,
             ::andEquals, ::required, ::nullOrEmpty, ::elvisFalse, ::elvisTrue, ::isFalse, ::safeIsTrue, ::byNotNullResult,
             ::byBoolean, ::derived, ::printed, ::printedLater, ::passedToJava, ::passed, ::nullableUse, ::toNullable,
-            ::inLambda, ::afterTry,
+            ::inLambda, ::afterTry, ::byStoredResult, ::byResultSubject, ::bySafeCallOnResult, ::comparedNotNull, ::branchResult,
         )
         functions.forEachIndexed { index, function -> show("text$index $x") { function(x) } }
         show("property $x") { property(Q(x)) }

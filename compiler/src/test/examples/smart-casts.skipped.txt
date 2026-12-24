@@ -62,3 +62,7 @@
 80:99 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]
 80:110 LoopJump  continue → break
 80:128 EqualityOperator  x == null → x != null
+81:66 ConditionalExpression  r == null → false
+82:58 ConditionalExpression  null → false
+83:42 ConditionalExpression  nullIfNull(x)?.length != null → true
+85:45 ConditionalExpression  x == null → false  [could be kept: the change compiles and runs]

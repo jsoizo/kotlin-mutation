@@ -49,12 +49,14 @@ import org.jetbrains.kotlin.name.StandardClassIds
  * outcome. Such a mutant would only fail with a `NullPointerException` or `ClassCastException`.
  */
 internal fun MutationContext.breaksSmartCast(condition: IrExpression, outcome: Boolean): Boolean =
-    skipsRequiredCode && (narrowings(condition, outcome).any { runsCast(it, condition, outcome) } ||
-        breaksPossibleSmartCast(condition, outcome))
+    breaksAny(narrowings(condition, outcome) + possibleNarrowings(condition, outcome), condition, outcome)
 
 /** Like [breaksSmartCast], but only for smart casts that come from a contract or from a check stored in a `val`. */
 internal fun MutationContext.breaksPossibleSmartCast(condition: IrExpression, outcome: Boolean): Boolean =
-    skipsRequiredCode && possibleNarrowings(condition, outcome).any { runsCast(it, condition, outcome) }
+    breaksAny(possibleNarrowings(condition, outcome), condition, outcome)
+
+private fun MutationContext.breaksAny(narrowings: List<Narrowing>, condition: IrExpression, outcome: Boolean): Boolean =
+    skipsRequiredCode && narrowings.any { runsCast(it, condition, outcome) }
 
 /** [value] is the symbols of a stable value such as `q.v`. [type] is null if the check only rules out `null`. */
 private data class Narrowing(val value: List<IrSymbol>, val type: IrType?) {
@@ -69,14 +71,14 @@ private fun MutationContext.narrowings(condition: IrExpression, outcome: Boolean
         condition.isEquality() -> {
             val (left, right) = condition.arguments.map(::checkNotNull)
             val notNull = listOf(left to right, right to left).filter { (_, other) -> other.isKnownNotNull(outcome) }
-                .flatMap { (operand, _) -> operand.narrowingsIfNotNull() }
+                .flatMap { (operand, _) -> narrowingsIfNotNull(operand) }
             notNull + condition.comparedToBoolean().flatMap { (operand, value) -> narrowings(operand, outcome == value) }
         }
         else -> emptyList()
     }
     is IrTypeOperatorCall -> when (condition.operator) {
-        IrTypeOperator.INSTANCEOF -> if (outcome) condition.typeNarrowings() else emptyList()
-        IrTypeOperator.NOT_INSTANCEOF -> if (outcome) emptyList() else condition.typeNarrowings()
+        IrTypeOperator.INSTANCEOF -> if (outcome) typeNarrowings(condition) else emptyList()
+        IrTypeOperator.NOT_INSTANCEOF -> if (outcome) emptyList() else typeNarrowings(condition)
         else -> emptyList()
     }
     is IrWhen -> if (condition.isLogical) {
@@ -88,7 +90,7 @@ private fun MutationContext.narrowings(condition: IrExpression, outcome: Boolean
     is IrBlock -> if (condition.origin == IrStatementOrigin.ELVIS) {
         val fallback = (condition.statements.last() as IrWhen).branches.first().result as? IrConst
         val left = (condition.statements.first() as IrVariable).initializer
-        if (fallback != null && fallback.value != outcome) left?.narrowingsIfNotNull().orEmpty() else emptyList()
+        if (fallback != null && fallback.value != outcome) left?.let(::narrowingsIfNotNull).orEmpty() else emptyList()
     } else {
         emptyList()
     }
@@ -102,9 +104,7 @@ private fun MutationContext.possibleNarrowings(condition: IrExpression, outcome:
     condition is IrCall && condition.symbol == builtIns.booleanNotSymbol ->
         possibleNarrowings(checkNotNull(condition.arguments[0]), !outcome)
     condition is IrCall && condition.isEquality() ->
-        condition.comparedToBoolean().flatMap { (operand, value) -> possibleNarrowings(operand, outcome == value) } +
-            // Only a comparison with a Boolean literal tells the result of a Boolean call
-            condition.arguments.filterIsInstance<IrCall>().filterNot { it.type.isBoolean() }.flatMap(::contractNarrowings)
+        condition.comparedToBoolean().flatMap { (operand, value) -> possibleNarrowings(operand, outcome == value) }
     condition is IrCall -> contractNarrowings(condition)
     condition is IrBlock && condition.origin == IrStatementOrigin.SAFE_CALL ->
         possibleNarrowings(condition.safeCallSelector, outcome)
@@ -174,29 +174,34 @@ private fun IrCall.comparedToBoolean(): List<Pair<IrExpression, Boolean>> {
 private fun IrExpression.isKnownNotNull(equal: Boolean) =
     if (equal) !type.isNullable() else this is IrConst && value == null
 
-private fun IrTypeOperatorCall.typeNarrowings(nonNull: Boolean = !typeOperand.isNullable()): List<Narrowing> {
-    val typeCheck = argument.stableValue()?.let { Narrowing(it, typeOperand) }
-    return listOfNotNull(typeCheck) + if (nonNull) argument.narrowingsIfNotNull() else emptyList()
+private fun MutationContext.typeNarrowings(
+    check: IrTypeOperatorCall,
+    nonNull: Boolean = !check.typeOperand.isNullable(),
+): List<Narrowing> {
+    val typeCheck = check.argument.stableValue()?.let { Narrowing(it, check.typeOperand) }
+    return listOfNotNull(typeCheck) + if (nonNull) narrowingsIfNotNull(check.argument) else emptyList()
 }
 
 /** `x?.length != null` and `(x as? T) != null` also narrow `x`. */
-private fun IrExpression.narrowingsIfNotNull(): List<Narrowing> {
-    val narrowedInside = when (this) {
+private fun MutationContext.narrowingsIfNotNull(expression: IrExpression): List<Narrowing> {
+    val narrowedInside = when (expression) {
         is IrTypeOperatorCall -> when {
-            operator == IrTypeOperator.SAFE_CAST -> typeNarrowings(nonNull = true)
-            isImplicit() -> argument.narrowingsIfNotNull()
+            expression.operator == IrTypeOperator.SAFE_CAST -> typeNarrowings(expression, nonNull = true)
+            expression.isImplicit() -> narrowingsIfNotNull(expression.argument)
             else -> emptyList()
         }
-        is IrGetValue -> immutableInitializer()?.narrowingsIfNotNull().orEmpty()
-        is IrBlock -> if (origin == IrStatementOrigin.SAFE_CALL) {
-            val receiver = (statements.first() as IrVariable).initializer
-            receiver?.narrowingsIfNotNull().orEmpty() + safeCallSelector.narrowingsIfNotNull()
+        is IrGetValue -> expression.immutableInitializer()?.let(::narrowingsIfNotNull).orEmpty()
+        is IrBlock -> if (expression.origin == IrStatementOrigin.SAFE_CALL) {
+            val receiver = (expression.statements.first() as IrVariable).initializer
+            receiver?.let(::narrowingsIfNotNull).orEmpty() + narrowingsIfNotNull(expression.safeCallSelector)
         } else {
             emptyList()
         }
+        // The result of `x!!` is never null, so comparing it says nothing new about `x`
+        is IrCall -> if (expression.type.isNullable()) contractNarrowings(expression) else emptyList()
         else -> emptyList()
     }
-    return narrowedInside + listOfNotNull(stableValue()?.let { Narrowing(it, type = null) })
+    return narrowedInside + listOfNotNull(expression.stableValue()?.let { Narrowing(it, type = null) })
 }
 
 private val IrBlock.safeCallSelector get() = (statements.last() as IrWhen).branches.last().result
