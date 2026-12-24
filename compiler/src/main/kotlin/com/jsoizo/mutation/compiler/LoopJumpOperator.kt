@@ -1,9 +1,5 @@
 package com.jsoizo.mutation.compiler
 
-import org.jetbrains.kotlin.fir.backend.FirMetadataSource
-import org.jetbrains.kotlin.fir.declarations.FirContractDescriptionOwner
-import org.jetbrains.kotlin.fir.declarations.FirProperty
-import org.jetbrains.kotlin.fir.lazy.AbstractFir2IrLazyDeclaration
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irBreak
 import org.jetbrains.kotlin.ir.builders.irContinue
@@ -33,7 +29,6 @@ import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isUnit
-import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 
 internal val loopJumpOperator = MutationOperator(
     id = "loop-jump",
@@ -152,17 +147,4 @@ private fun IrExpression.isRead(): Boolean = when (this) {
     is IrGetValue, is IrGetObjectValue -> true
     is IrCall -> origin == IrStatementOrigin.GET_PROPERTY && !canHaveContract() && arguments.all { it?.isRead() == true }
     else -> false
-}
-
-@OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrCall.canHaveContract(): Boolean {
-    // The declaration that a library class inherits has no contract of its own
-    val function = symbol.owner.let { it.resolveFakeOverride() ?: it }
-    val declaration = (function as? AbstractFir2IrLazyDeclaration<*>)?.fir ?: (function.metadata as? FirMetadataSource.Function)?.fir
-    // The compiler has no declaration for built-in checks such as `a == null` and `a!!`
-    return when (declaration) {
-        is FirProperty -> false
-        is FirContractDescriptionOwner -> declaration.contractDescription != null
-        else -> true
-    }
 }
