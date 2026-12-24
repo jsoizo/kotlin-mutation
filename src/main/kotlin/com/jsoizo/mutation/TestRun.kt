@@ -33,6 +33,8 @@ internal class TestRunFiles(runs: File, id: Int) {
     /** The time when the run started, or null if it did not start. */
     fun startedMillis(): Long? = hits.takeIf { it.exists() }?.let { directory.lastModified() }
 
+    fun finishedMillis(): Long? = outcome.takeIf { it.exists() }?.lastModified()
+
     fun outcome(): TestRunOutcome? = outcome.takeIf { it.exists() }?.let { Json.decodeFromString(it.readText()) }
 
     fun reachedMutants(): Set<Int> = hits.list().orEmpty().map { it.toInt() }.toSet()

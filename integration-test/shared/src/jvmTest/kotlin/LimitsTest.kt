@@ -1,9 +1,13 @@
 package integration
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+// JUnit 4 reports a class without tests as a failure if Gradle takes it for a test class
+class NotATest
 
 class LimitsTest {
     @Test
@@ -23,6 +27,7 @@ class LimitsTest {
     @Test
     fun coversChildAge() {
         assertTrue(isChild(7))
+        System.getProperty("integration.server")?.let { assertTrue(File(it).exists()) }
     }
 
     @Test

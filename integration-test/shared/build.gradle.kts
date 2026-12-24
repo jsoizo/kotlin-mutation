@@ -16,14 +16,16 @@ kotlin {
     sourceSets {
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
-            runtimeOnly(libs.junit.engine)
-            runtimeOnly(libs.junit.launcher)
+            if (scenario != "repeated-junit4") {
+                runtimeOnly(libs.junit.engine)
+                runtimeOnly(libs.junit.launcher)
+            }
         }
     }
 }
 
 tasks.named<Test>("jvmTest") {
-    useJUnitPlatform()
+    if (scenario == "repeated-junit4") useJUnit() else useJUnitPlatform()
     systemProperty("integration.scenario", scenario)
     systemProperty("integration.projectValue", providers.gradleProperty("integration.projectValue").get())
     systemProperty("integration.systemValue", providers.systemProperty("integration.systemValue").get())
@@ -35,6 +37,23 @@ tasks.named<Test>("jvmTest") {
             doLast {
                 check(baselineCompleted.createNewFile()) { "Fixture post-test action failed ($postTestRun)" }
             }
+        }
+        // Gradle runs a task once, so it does not keep the test listeners for another run
+        "repeated-junit4" -> {
+            val server = temporaryDir.resolve("server")
+            systemProperty("integration.server", server.path)
+            addTestListener(object : TestListener {
+                override fun beforeSuite(suite: TestDescriptor) {
+                    if (suite.parent == null) server.writeText("running")
+                }
+
+                override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+                    if (suite.parent == null) server.delete()
+                }
+
+                override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+                override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) = Unit
+            })
         }
         // Shorter than the mutation time limit, so it would stop the runs of the later mutants
         "timeout" -> timeout = Duration.ofSeconds(15)

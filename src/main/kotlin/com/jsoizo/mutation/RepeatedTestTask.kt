@@ -56,7 +56,17 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
         task.logging.addStandardOutputListener(listener)
         task.logging.addStandardErrorListener(listener)
         val actions = task.actions.toList()
-        task.actions = listOf(Action<Task> { request.ids.forEach { run(it, actions) } })
+        val state = TestTaskState.of(task)
+        // The runner starts a new build for the other mutants
+        val ids = if (state == null) request.ids.take(1) else request.ids
+        task.actions = listOf(
+            Action<Task> {
+                ids.forEach { id ->
+                    state?.restore()
+                    run(id, actions)
+                }
+            },
+        )
     }
 
     private fun run(id: Int, actions: List<Action<in Task>>) {
@@ -117,6 +127,8 @@ internal class RepeatedTestTask(private val task: AbstractTestTask, private val 
             return block()
         } finally {
             watchdog.shutdownNow()
+            // Otherwise it could stop the test process of the next run
+            watchdog.awaitTermination(1, TimeUnit.MINUTES)
         }
     }
 }

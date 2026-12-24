@@ -13,6 +13,7 @@ import kotlin.time.DurationUnit
 
 private const val BASELINE_TIMEOUT_SECONDS = 180
 private const val STUCK_TASK_SECONDS = 30
+private const val STUCK_BUILD_SECONDS = 180
 
 internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
 
@@ -25,6 +26,7 @@ internal class MutationRunner(
     private val testTaskPath: String,
     private val fixedTimeoutSeconds: Int?,
     private val stuckTaskSeconds: Int = STUCK_TASK_SECONDS,
+    private val stuckBuildSeconds: Int = STUCK_BUILD_SECONDS,
 ) {
     private val manifestFile = instrumentedBuild.resolve("mutation/$target.json").toPath()
     private val runs = instrumentedBuild.resolve("mutation/runs/$target")
@@ -102,7 +104,7 @@ internal class MutationRunner(
         val (finished, unfinished) = ids.partition { files(it).outcome() != null }
         // One mutant can take down the whole build, so the next build continues without it
         val interrupted = unfinished.filter { files(it).startedMillis() != null }
-        val stopped = if (interrupted.isEmpty() && failure != null) unfinished else interrupted
+        val stopped = if (interrupted.isEmpty() && finished.isEmpty()) unfinished else interrupted
         val stoppedRuns = stopped.associateWith { id ->
             val execution = if (failure == null) {
                 TestExecution.Timeout(reportPath(log), files(id).reachedMutants(), limitSeconds)
@@ -121,10 +123,16 @@ internal class MutationRunner(
             testTaskPath, "--rerun", "-P$IDS_PROPERTY=${ids.joinToString(",")}", "-P$LIMIT_PROPERTY=$limitSeconds",
             "-P$RUNS_PROPERTY=${runs.absolutePath}", "-P$LOGS_PROPERTY=${logDirectory.absolutePath}",
         )
+        val buildStarted = System.currentTimeMillis()
         return try {
             val exitCode = runGradle(command, instrumentedBuild, log) {
-                val latestAllowedStart = System.currentTimeMillis() - (limitSeconds + stuckTaskSeconds) * 1000L
-                ids.any { id -> files(id).outcome() == null && files(id).startedMillis()?.let { it < latestAllowedStart } == true }
+                val testsStarted = ids.map(::files).firstOrNull { it.finishedMillis() == null }?.startedMillis()
+                val (since, allowedSeconds) = if (testsStarted != null) {
+                    testsStarted to limitSeconds + stuckTaskSeconds
+                } else {
+                    (ids.mapNotNull { files(it).finishedMillis() }.maxOrNull() ?: buildStarted) to stuckBuildSeconds
+                }
+                System.currentTimeMillis() - since > allowedSeconds * 1000L
             }
             exitCode?.let { "Gradle exited with $it before the tests finished" }
         } catch (error: IOException) {

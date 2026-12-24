@@ -85,7 +85,7 @@ Each row in `report.html` represents one mutation, showing its location, source 
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
 | `NO_COVERAGE` | The baseline run never reached a state where the mutation could change the result. For example, replacing a condition with `false` has no coverage if the condition was never true, and `a ?: b` and `a?.b` have none if `a` was always `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |
-| `ERROR` | The baseline did not pass, the Gradle build or the test task failed for another reason than the tests (for example, in a `doLast` action after the tests passed), the mutation sites changed during the run, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
+| `ERROR` | The baseline did not pass, the Gradle build stopped before the tests finished, the test task failed for another reason than the tests (for example, in a `doLast` action after the tests passed), the mutation sites changed during the run, or the manifest, hit markers, or test XML were missing, invalid, or inconsistent. See logs in `build/mutation/<target>/`. |
 | `TIMEOUT` | The run reached the mutation and exceeded the time limit (for example, an infinite loop). Counts as detected. If the baseline exceeds its time limit, its status is `TIMEOUT` and the task fails. |
 
 If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `SURVIVED` and `TIMEOUT` mutations do not fail the build.

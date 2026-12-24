@@ -184,6 +184,28 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun stopsABuildThatDoesNotStartTheTests() {
+        val report = runTarget(first = "neverStarts").toReport()
+
+        assertEquals(listOf(ReportStatus.ERROR, ReportStatus.ERROR, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+    }
+
+    @Test
+    fun keepsTheVerdictsOfABuildThatDoesNotEndAfterTheTests() {
+        val report = runTarget(second = "neverEnds").toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+    }
+
+    @Test
+    fun startsNewBuildsForMutantsThatABuildDidNotRun() {
+        val report = runTarget(first = "fail+onlyOneRun").toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals(listOf("build", "0", "1", "2"), invocations())
+    }
+
+    @Test
     fun reportsTaskFailureAfterPassingTestsAsAnError() {
         val result = runTarget(first = "crash", second = "postTestFails")
         val report = result.toReport()
@@ -379,7 +401,7 @@ class MutationRunnerTest {
         )
         return MutationRunner(
             "jvm", directory, directory.resolve("output"), command, ":shared:buildMutationTests", ":shared:jvmTest", timeout,
-            stuckTaskSeconds = 1,
+            stuckTaskSeconds = 1, stuckBuildSeconds = 5,
         ).run()
     }
 
@@ -398,6 +420,7 @@ internal object RunnerTestProcess {
                 fun property(name: String) = gradleArgs.single { it.startsWith("-P$name=") }.substringAfter('=')
                 val behaviors = property(IDS_PROPERTY).split(',').map { it.toInt() }.associateWith { args[2 + it].split('+').toSet() }
                 if (behaviors.values.any { "otherTaskFails" in it }) exitProcess(1)
+                if (behaviors.values.any { "neverStarts" in it }) Thread.sleep(30_000)
                 behaviors.forEach { (id, behavior) ->
                     val files = TestRunFiles(File(property(RUNS_PROPERTY)), id)
                     files.start()
@@ -408,6 +431,8 @@ internal object RunnerTestProcess {
                     File(property(LOGS_PROPERTY)).resolve("$id.log").writeText("ran $id")
                     val testRunFailed = "fail" in behavior || "crash" in behavior
                     files.finish(TestRunOutcome(result, testRunFailed, (System.nanoTime() - start) / 1_000_000))
+                    if ("onlyOneRun" in behavior) exitProcess(0)
+                    if ("neverEnds" in behavior) Thread.sleep(30_000)
                 }
             }
             else -> error("Unexpected tasks: $tasks")
