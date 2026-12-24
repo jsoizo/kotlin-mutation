@@ -72,6 +72,24 @@ jobs:
           path: ~/.gradle/caches
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
+  ci-result:
+    name: CI Result
+    # A skipped job satisfies a required check, so this must run even when the JVM jobs fail
+    if: always()
+    needs: jvm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every JVM job to succeed
+        env:
+          RESULT: ${{ needs.jvm.result }}
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::JVM jobs finished with '$RESULT'"
+            exit 1
+          fi
+
   macos:
     name: macOS Arm64 (Kotlin ${{ matrix.kotlin }}, Gradle ${{ matrix.gradle }})
     # Run manually before a release because macOS runners cost more than Linux runners.
