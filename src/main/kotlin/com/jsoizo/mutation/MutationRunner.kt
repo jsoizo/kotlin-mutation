@@ -19,7 +19,7 @@ internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3)
 
 internal class MutationRunner(
     private val target: String,
-    private val instrumentedBuild: File,
+    instrumentedBuild: File,
     private val output: File,
     private val gradleCommand: List<String>,
     private val buildTaskPath: String,
@@ -87,7 +87,7 @@ internal class MutationRunner(
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
     private fun prepare(log: File): String? = try {
-        val exitCode = runGradle(gradleCommand + buildTaskPath, instrumentedBuild, log)
+        val exitCode = runGradle(gradleCommand + buildTaskPath, log)
         if (exitCode == 0) null else "Gradle exited with $exitCode"
     } catch (error: IOException) {
         error.reportMessage()
@@ -129,7 +129,7 @@ internal class MutationRunner(
         )
         val buildStarted = System.currentTimeMillis()
         return try {
-            val exitCode = runGradle(command, instrumentedBuild, log) {
+            val exitCode = runGradle(command, log, buildRuns) {
                 val testsStarted = files.firstOrNull { it.finishedMillis() == null }?.startedMillis()
                 val (since, allowedSeconds) = if (testsStarted != null) {
                     testsStarted to limitSeconds + stuckTaskSeconds
