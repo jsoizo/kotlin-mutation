@@ -12,7 +12,7 @@ This document describes which mutants Kotlin Mutation creates, what each one doe
 
 ## Operators at a glance
 
-An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 13 operators.
+An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 14 operators.
 
 | Operator | Code | Change | `mutatorName` in reports |
 | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ An operator is a rule that finds expressions and creates mutants from them. The 
 | [`increment`](#increment) | `++`, `--`, `+=`, `-=`, `*=`, `/=`, `%=` | Use another operation | `UpdateOperator`, or `AssignmentOperator` for `+=` and the like |
 | [`range`](#range) | `..`, `..<`, `until` | Include or exclude the end | `RangeOperator` |
 | [`loop-jump`](#loop-jump) | `break`, `continue` | Swap | `LoopJump` |
+| [`copy-argument`](#copy-argument) | `copy` of a data class | Omit one argument | `CopyArgument` |
 
 ## Mutants
 
@@ -286,6 +287,18 @@ There is no mutant if later code needs what the swapped jump leaves out:
 - the initialization of a variable
 - a check that a smart cast depends on
 - a `return` from a function that must return a value
+
+### `copy-argument`
+
+Omits one argument of the `copy` function of a data class, so the property keeps its old value.
+
+| Code | Mutants |
+| --- | --- |
+| `u.copy(name = n)` | `u.copy()` |
+| `u.copy(name = n, age = a)` | `u.copy(age = a)`, `u.copy(name = n)` |
+| `u.copy(n, a)` | `u.copy(age = a)`, `u.copy(n)` |
+
+The omitted argument is still evaluated, so its side effects remain. A `copy` function that you write yourself is not changed, and neither is a call with an argument that never returns a value, such as `copy(name = error("x"))`.
 
 ## Smart casts
 

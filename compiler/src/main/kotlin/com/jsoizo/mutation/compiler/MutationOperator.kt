@@ -41,6 +41,7 @@ internal val mutationOperators = listOf(
     incrementOperator,
     rangeOperator,
     loopJumpOperator,
+    copyArgumentOperator,
 )
 
 internal class MutationOperator(
