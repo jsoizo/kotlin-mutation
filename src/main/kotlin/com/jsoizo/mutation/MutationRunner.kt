@@ -19,7 +19,7 @@ internal class MutationRunner(
     target: String,
     instrumentedBuild: File,
     private val output: File,
-    private val gradleCommand: List<String>,
+    private val gradleCommand: GradleCommand,
     private val buildTaskPath: String,
     private val testTaskPath: String,
     private val fixedTimeoutSeconds: Int?,
@@ -81,7 +81,7 @@ internal class MutationRunner(
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
     private fun prepare(log: File): String? = try {
-        val exitCode = runGradle(gradleCommand + buildTaskPath, log, 0, null).exitCode
+        val exitCode = runGradle(gradleCommand, listOf(buildTaskPath), log, 0, null).exitCode
         if (exitCode == 0) null else "Gradle exited with $exitCode"
     } catch (error: IOException) {
         error.reportMessage()
@@ -93,7 +93,7 @@ internal class MutationRunner(
             deleteTestResults(resultsDirectory)
             Files.deleteIfExists(testRunFailure)
             val (exitCode, hits) =
-                runGradle(gradleCommand + listOf(testTaskPath, "--rerun"), log, activeId, timeoutSeconds)
+                runGradle(gradleCommand, listOf(testTaskPath, "--rerun"), log, activeId, timeoutSeconds)
             if (exitCode == null) return TestExecution.Timeout(reportPath(log), hits, timeoutSeconds)
 
             val testResults = readTestResults(resultsDirectory)

@@ -17,8 +17,7 @@ class ExamplesTest {
     @TempDir
     lateinit var directory: File
 
-    private val examples = File(System.getProperty("examples")).listFiles().orEmpty()
-        .filter { it.extension == "kt" }.sorted().map(::Example)
+    private val examples = examples()
 
     @TestFactory
     fun mutantsBehaveLikeTheirReplacements(): List<DynamicTest> = examples.map { example ->
@@ -27,8 +26,8 @@ class ExamplesTest {
 
     @Test
     fun everyListBelongsToAnExample() {
-        val lists = File(System.getProperty("examples")).listFiles().orEmpty().filter { it.name.endsWith(".mutants.txt") }
-        assertEquals(emptySet(), lists.toSet() - examples.map { it.mutantList }.toSet())
+        val lists = File(System.getProperty("examples")).listFiles().orEmpty().filter { it.extension == "txt" }
+        assertEquals(emptySet(), lists.toSet() - examples.flatMap { listOf(it.mutantList, it.skippedList) }.toSet())
     }
 
     @Test
@@ -37,11 +36,17 @@ class ExamplesTest {
     }
 }
 
-private class Example(file: File) {
+internal val updatesExamples = System.getProperty("updateExamples") != null
+
+internal fun examples(): List<Example> =
+    File(System.getProperty("examples")).listFiles().orEmpty().filter { it.extension == "kt" }.sorted().map(::Example)
+
+internal class Example(file: File) {
     val name: String = file.nameWithoutExtension
     val source = file.readText().replace("\r\n", "\n")
     val operators = source.lineSequence().first().removePrefix("// operators: ").split(", ")
     val mutantList: File = file.resolveSibling("$name.mutants.txt")
+    val skippedList: File = file.resolveSibling("$name.skipped.txt")
 }
 
 /** [expected] is null if the source with the replacement does not compile. */
@@ -75,7 +80,7 @@ private fun ProgramRunner.checkExample(example: Example, directory: File) {
     }
 
     val lines = mutants.map { it.description + it.mark(original) }
-    if (System.getProperty("updateExamples") != null) example.mutantList.writeText(lines.joinToString("") { "$it\n" })
+    if (updatesExamples) example.mutantList.writeText(lines.joinToString("") { "$it\n" })
     val different = mutants.filter { it.isDifferent() }
     assertTrue(
         different.isEmpty(),
@@ -89,7 +94,7 @@ private fun ProgramRunner.checkExample(example: Example, directory: File) {
     assertListed(lines, example.mutantList)
 }
 
-private fun String.withReplacement(mutant: JsonObject): String {
+internal fun String.withReplacement(mutant: JsonObject): String {
     fun offset(line: String, column: String) =
         lineSequence().take(mutant.text(line).toInt() - 1).sumOf { it.length + 1 } + mutant.text(column).toInt() - 1
     val start = offset("line", "column")
@@ -98,16 +103,25 @@ private fun String.withReplacement(mutant: JsonObject): String {
     return replaceRange(start, end, mutant.text("replacement"))
 }
 
-private fun JsonObject.describe(): String {
+internal fun JsonObject.describe(): String {
     val change = "${text("original")} → ${text("replacement")}".replace("\n", "\\n")
     return "${text("line")}:${text("column")} ${text("mutatorName")}  $change"
 }
 
 private fun ComparedMutant.mark(original: List<String>): String = when (expected) {
-    null -> "  [not compared: the replacement does not compile]"
+    null -> {
+        val failure = actual.newFailure(original)?.let { ", and the mutant throws $it" }.orEmpty()
+        "  [not compared: the replacement does not compile$failure]"
+    }
     original -> "  [no effect: prints the same as the original]"
     else -> ""
 }
+
+private val smartCastFailure = Regex("NullPointerException|ClassCastException")
+
+/** Returns the exception of a failed smart cast in this output that is not in the output of the [original] program. */
+internal fun List<String>.newFailure(original: List<String>): String? =
+    (this - original.toSet()).firstNotNullOfOrNull { smartCastFailure.find(it)?.value }
 
 private fun ComparedMutant.isDifferent() = expected != null && expected != actual
 
@@ -119,7 +133,7 @@ private fun ComparedMutant.difference(): String {
     return (listOf(description) + changed).joinToString("\n")
 }
 
-private fun assertListed(lines: List<String>, file: File) {
+internal fun assertListed(lines: List<String>, file: File) {
     assertTrue(file.exists(), "${file.name} is missing. Create it with `$UPDATE_COMMAND` and check every line.")
     val listed = file.readLines()
     val changes = (listed - lines).map { "- $it" } + (lines - listed).map { "+ $it" }

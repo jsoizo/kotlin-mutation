@@ -22,7 +22,7 @@ class MutationPluginTest {
             linuxX64("jvm")
         }
 
-        assertEquals(listOf(MutationTarget("desktop", "jvm.kt")), mutationTargets(project))
+        assertEquals(listOf(MutationTarget("desktop", MutationRuntime.JVM)), mutationTargets(project))
     }
 
     @Test
