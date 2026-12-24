@@ -13,6 +13,8 @@ import org.jetbrains.kotlin.gradle.internal.testing.KotlinTestRunnerListener
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
+import java.nio.file.Path
+import kotlin.io.path.writeText
 
 internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
 
@@ -22,6 +24,7 @@ internal fun configureWorker(project: Project) {
     val target = mutationTarget.name
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
     project.layout.buildDirectory.set(work)
+    daemonPidFile(Path.of(project.property(HITS_PROPERTY).toString())).writeText(ProcessHandle.current().pid().toString())
     val tools = work.resolve("tools/$target")
     val runtime = tools.resolve("runtime")
     val prepare = project.tasks.register("prepareMutationTools") { task ->

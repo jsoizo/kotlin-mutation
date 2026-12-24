@@ -58,12 +58,14 @@ class MutationPlugin : Plugin<Project> {
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
         require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
+        val daemon = with(project.providers) { systemProperty("org.gradle.daemon").orElse(gradleProperty("org.gradle.daemon")) }.orNull
         val invocation = GradleInvocation(
             gradleHome = checkNotNull(project.gradle.gradleHomeDir),
             rootDir = project.rootDir,
             output = output,
             workerPath = project.path,
             start = project.gradle.startParameter,
+            daemonEnabled = daemon == null || daemon.toBoolean(),
         )
         val work = output.resolve("work")
         var failed = false

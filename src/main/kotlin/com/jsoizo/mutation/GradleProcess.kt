@@ -9,6 +9,8 @@ import org.gradle.tooling.GradleConnector
 import org.gradle.tooling.ResultHandler
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
+import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -23,6 +25,9 @@ internal const val HITS_ENV = "KOTLIN_MUTATION_HITS"
 
 private const val CANCELLATION_GRACE_SECONDS = 10L
 private val mutationEnvironment = setOf(ACTIVE_ID_ENV, HITS_ENV)
+
+// The hits directory may contain only mutation IDs
+internal fun daemonPidFile(hits: Path): Path = hits.resolveSibling("${hits.fileName}.pid")
 
 internal data class GradleRun(val exitCode: Int?, val hits: Set<Int>)
 
@@ -51,6 +56,7 @@ internal fun runGradle(
         return GradleRun(exitCode, reached)
     } finally {
         hits.toFile().deleteRecursively()
+        Files.deleteIfExists(daemonPidFile(hits))
     }
 }
 
@@ -64,7 +70,7 @@ private fun runToolingBuild(
     val connection = try {
         GradleConnector.newConnector().useInstallation(command.gradleHome).forProjectDirectory(command.rootDir).connect()
     } catch (error: GradleConnectionException) {
-        throw IOException(error.reportMessage(), error)
+        throw connectionFailure(error, output)
     }
     val cancellation = GradleConnector.newCancellationTokenSource()
     val finished = CompletableFuture<GradleConnectionException?>()
@@ -72,12 +78,13 @@ private fun runToolingBuild(
     fun cancelBuild() {
         try {
             cancellation.cancel()
-            val failure = finished.get(CANCELLATION_GRACE_SECONDS, TimeUnit.SECONDS)
-            if (failure != null && failure !is BuildCancelledException && failure !is BuildException) {
-                throw GradleException("Could not confirm that the cancelled Gradle build stopped. See $log", failure)
+            val stopped = try {
+                val failure = finished.get(CANCELLATION_GRACE_SECONDS, TimeUnit.SECONDS)
+                failure == null || failure is BuildCancelledException || failure is BuildException
+            } catch (_: TimeoutException) {
+                false
             }
-        } catch (error: TimeoutException) {
-            throw GradleException("Gradle did not finish cancelling within ${CANCELLATION_GRACE_SECONDS}s. See $log", error)
+            if (!stopped) stopDaemon(hits, log)
         } finally {
             stopTestProcesses(hits)
         }
@@ -116,7 +123,7 @@ private fun runToolingBuild(
         when (failure) {
             null -> 0
             is BuildException -> 1
-            else -> throw IOException(failure.reportMessage(), failure)
+            else -> throw connectionFailure(failure, output)
         }
     } finally {
         if (started && !finished.isDone) {
@@ -125,6 +132,25 @@ private fun runToolingBuild(
         } else {
             connection.close()
         }
+    }
+}
+
+// Reports are shared, so they must not contain the local paths in these messages
+private fun connectionFailure(error: GradleConnectionException, log: OutputStream): IOException {
+    PrintStream(log, true).let(error::printStackTrace)
+    return IOException("Gradle could not complete the build", error)
+}
+
+// After a test prints without end, a cancelled daemon can take minutes to process the output.
+// Its late writes could change the results of the next mutant.
+private fun stopDaemon(hits: Path, log: File) {
+    try {
+        val daemon = ProcessHandle.of(Files.readString(daemonPidFile(hits)).toLong()).orElse(null) ?: return
+        daemon.destroyForcibly()
+        daemon.onExit().get(CANCELLATION_GRACE_SECONDS, TimeUnit.SECONDS)
+    } catch (error: Exception) {
+        if (error !is IOException && error !is TimeoutException) throw error
+        throw GradleException("Could not stop the cancelled Gradle build. See $log", error)
     }
 }
 

@@ -12,6 +12,7 @@ internal class GradleInvocation(
     output: File,
     workerPath: String,
     start: StartParameter,
+    private val daemonEnabled: Boolean,
 ) {
     private val arguments = buildList {
         addAll(listOf("--project-cache-dir", output.resolve("cache").absolutePath))
@@ -19,15 +20,18 @@ internal class GradleInvocation(
         start.projectProperties.filterKeys { !it.startsWith("mutation.") && it != "kotlin.incremental" }
             .forEach { (key, value) -> add("-P$key=$value") }
         start.systemPropertiesArgs.forEach { (key, value) -> add("-D$key=$value") }
+        add("-Dorg.gradle.logging.level=${start.logLevel.name.lowercase()}")
         add("-P$WORKER_PROPERTY=$workerPath")
         if (start.isOffline) add("--offline")
     }
 
     fun commandFor(target: MutationTarget): GradleCommand {
         val buildArguments = arguments + "-P$TARGET_PROPERTY=${target.name}"
-        return when (target.runtime) {
-            MutationRuntime.JVM -> GradleCommand.Tooling(gradleHome, rootDir, buildArguments)
-            MutationRuntime.MACOS_ARM64 -> GradleCommand.Cli(
+        // The Tooling API ignores org.gradle.daemon=false
+        return if (target.runtime == MutationRuntime.JVM && daemonEnabled) {
+            GradleCommand.Tooling(gradleHome, rootDir, buildArguments)
+        } else {
+            GradleCommand.Cli(
                 listOf(gradleHome.resolve("bin/gradle").absolutePath, "-p", rootDir.absolutePath) + buildArguments,
             )
         }
