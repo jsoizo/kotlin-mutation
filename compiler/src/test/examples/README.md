@@ -17,4 +17,4 @@ A mutant can still evaluate code that its replacement leaves out, such as the co
 | Mark | Meaning |
 | --- | --- |
 | `[no effect: …]` | The mutant prints the same as the original, so the example does not show what it changes. Use other inputs if they can make a difference. |
-| `[not compared: …]` | The source with the replacement does not compile, so only the list is checked. Make sure that the reason is the example and not a broken replacement text. |
+| `[not compared: …]` | The replacement does not compile, so the test skips the output comparison. It still checks the list and that the baseline reaches the mutant. Make sure that the reason is the example and not a broken replacement text. |
