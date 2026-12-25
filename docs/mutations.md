@@ -321,7 +321,12 @@ Some checks let later code use a value as non-null or as a more specific type. C
 - The rule also covers the code after the `if` when the skipped branch leaves the function or the loop, or assigns the variable. It also covers that code when the branch that runs instead contains a `break`.
 - Checks made through a contract, such as `s.isNullOrEmpty()`, or stored in a `val` are recognized as well.
 - A call without a contract, such as `list.contains(s)`, does not count as a check of `s`.
-- The rule does not cover a use of `s` that accepts `null`: in a string template after its first part, such as `"name: $s"`, as an argument for a nullable Kotlin parameter, such as `s.isNullOrEmpty()`, or in `return s` from a function with a nullable return type. After a `null` check, it also does not cover a later type check of the same value, such as `s is String`. Other uses that accept `null`, such as `val t: String? = s`, still count as relying on the check.
+- After a check that only rules out `null`, the following uses of `s` do not count as relying on the check, because they accept `null`:
+  - in a string template after its first part, such as `"name: $s"`
+  - as an argument for a nullable Kotlin parameter, such as `s.isNullOrEmpty()`
+  - in `return s` from a function with a nullable return type
+  - in a later type check, such as `s is String`
+- Other uses that accept `null`, such as `val t: String? = s`, still count as relying on the check.
 - `call-removal` does not apply this rule. It can remove `require(s != null)`, and a later use of `s` then fails. On Native, that can crash the test process.
 
 ## Several operators on the same code
@@ -347,7 +352,7 @@ Some operators skip code that another operator already changes. The sections for
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
 3. **Mutants:** for each reached mutant, run the test task again in a separate Gradle build with that mutant active.
 
-The baseline and the runs for mutants leave out the tests listed in [`excludedTests`](../README.md#exclude-slow-tests).
+The baseline and the runs for mutants skip the tests that match [`excludedTests`](../README.md#exclude-slow-tests).
 
 For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets, and all targets when `org.gradle.daemon=false`, use the Gradle command line. If a build does not stop within 10 seconds after a timeout, the plugin stops the Gradle daemon that runs it.
 
@@ -379,8 +384,9 @@ The first matching row decides the status:
 | The active mutant was not reached, or the list of mutants changed since the baseline | `ERROR` |
 | The time limit was exceeded | `TIMEOUT` |
 | At least one test failed | `KILLED` |
-| No test failed, but the test run itself did, for example because the test process crashed | `KILLED`, with a reason |
-| Gradle failed for another reason, such as a `doLast` action after the tests passed, or the test results are missing or invalid | `ERROR` |
+| No test failed, but the test run failed, for example because the test process crashed | `KILLED`, with a reason |
+| Gradle failed for another reason, for example because a `doLast` action failed after the tests passed | `ERROR` |
+| The test results are missing or invalid | `ERROR` |
 | All tests passed | `SURVIVED` |
 
 `KILLED` and `TIMEOUT` count as detected. `SURVIVED` does not fail the task. `testMutant` fails if any of the following happens:
