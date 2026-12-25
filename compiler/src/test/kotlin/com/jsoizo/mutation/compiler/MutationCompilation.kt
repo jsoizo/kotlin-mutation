@@ -55,6 +55,7 @@ internal fun compile(
     common: String = "",
     jvm: String,
     operators: List<String> = emptyList(),
+    excludedCalls: List<String> = emptyList(),
     sourceRoot: File = directory,
     extraSources: List<File> = emptyList(),
     classpath: List<File> = emptyList(),
@@ -80,6 +81,7 @@ internal fun compile(
         "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${sourceRoot.path}",
         "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${runtime.path}",
         *operators.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:operator=$it") }.toTypedArray(),
+        *excludedCalls.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:excludedCall=$it") }.toTypedArray(),
         "-d", classes.path,
         *sources.map { (_, file) -> file.path }.toTypedArray(),
     )

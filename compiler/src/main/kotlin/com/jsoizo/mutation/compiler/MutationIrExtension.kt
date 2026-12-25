@@ -18,9 +18,11 @@ internal class MutationIrExtension(
     toolsRoot: File?,
     private val operators: List<MutationOperator>,
     private val skipsRequiredCode: Boolean = true,
+    excludedCalls: List<String> = emptyList(),
 ) : IrGenerationExtension {
     private val sourceRoot = sourceRoot.canonicalFile.toPath()
     private val toolsRoot = toolsRoot?.canonicalFile?.toPath()
+    private val excludedCalls = excludedCalls.map { pattern -> pattern.split('*').joinToString(".*", transform = Regex::escape).toRegex() }
 
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         val builtIns = pluginContext.irBuiltIns
@@ -58,6 +60,7 @@ internal class MutationIrExtension(
                 // The replacement of the deprecated function does not exist in Kotlin 2.3.10
                 pluginContext::referenceFunctions,
                 skipsRequiredCode,
+                excludedCalls,
             )
             file to context.findMutants(candidates.expressions, operators).map { it to context.describe(it, path, file.fileEntry) }
         }

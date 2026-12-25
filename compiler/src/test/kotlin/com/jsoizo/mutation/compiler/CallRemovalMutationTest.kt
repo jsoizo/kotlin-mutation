@@ -146,4 +146,38 @@ class CallRemovalMutationTest {
 
         assertEquals(listOf(record(1, 25, 5, 25, 16, "map.clear()", "Unit", mutatorName = "CallRemoval")), manifest)
     }
+
+    @Test
+    fun keepsExcludedCallsAndChangesTheirArguments() {
+        val manifest = compile(
+            directory,
+            operators = listOf("call-removal", "arithmetic"),
+            excludedCalls = listOf("kotlin.require", "log.Logger.debug", "kotlin.collections.*.add", "Audit.*"),
+            jvm = """
+                package log
+                interface Logger { fun debug(message: String); fun warn(message: String) }
+                abstract class BaseLogger : Logger { override fun debug(message: String) {} }
+                class FileLogger : BaseLogger() { override fun warn(message: String) {} }
+                object Audit { fun record() {} }
+                fun debug(message: String) {}
+                fun requirePositive(n: Int) {}
+                fun f(n: Int, logger: Logger, file: FileLogger, list: MutableList<Int>) {
+                    require(n + 1 > 0)
+                    requirePositive(n)
+                    logger.debug("a")
+                    file.debug("b")
+                    debug("c")
+                    file.warn("d")
+                    list.add(1)
+                    list.addAll(list)
+                    Audit.record()
+                }
+            """.trimIndent(),
+        ).manifest
+
+        assertEquals(
+            listOf("n + 1", "requirePositive(n)", "debug(\"c\")", "file.warn(\"d\")", "list.addAll(list)", "Audit.record()"),
+            manifest.map { it.text("original") },
+        )
+    }
 }
