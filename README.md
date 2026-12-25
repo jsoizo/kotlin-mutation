@@ -92,15 +92,16 @@ If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `
 
 ### Time limits
 
-For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation.
+For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation. It turns off Kover in the baseline and in the runs for mutations.
 
 | Gradle run | Default time limit |
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
 | Baseline | 180 seconds |
-| Each mutation | 3 × baseline duration + 10 seconds |
+| Each mutation, after the tests reached it | 3 × baseline duration + 10 seconds |
+| Each mutation, until the tests reach it | 180 seconds, or the limit above if that is longer |
 
-To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). If slow tests end in `TIMEOUT`, increase this limit.
+To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeoutSeconds=<seconds>` (for example, `-Pmutation.timeoutSeconds=300`). A run for a mutation gets this limit twice: until it reaches the mutation, and again after that. If slow tests end in `TIMEOUT`, or in `ERROR` with the reason `Gradle exceeded …`, increase this limit.
 
 ### JSON report
 
