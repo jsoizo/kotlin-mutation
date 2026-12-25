@@ -40,13 +40,22 @@ internal object MutationReport {
         MutationKey::mutatorName, MutationKey::replacement,
     )
 
-    fun write(output: File, projectDir: File, targets: Map<String, ReportTarget>, excludedTests: List<String> = emptyList()) {
+    fun write(
+        output: File,
+        projectDir: File,
+        targets: Map<String, ReportTarget>,
+        excludedTests: List<String> = emptyList(),
+        excludedOperators: List<String> = emptyList(),
+        excludedCalls: List<String> = emptyList(),
+    ) {
+        val report = Report(schemaVersion = 1, excludedTests, excludedOperators, excludedCalls, targets)
         Files.createDirectories(output.toPath())
-        File(output, "report.json").writeText(json.encodeToString(Report(schemaVersion = 1, excludedTests, targets)) + "\n")
-        File(output, "report.html").writeText(render(projectDir, targets, excludedTests))
+        File(output, "report.json").writeText(json.encodeToString(report) + "\n")
+        File(output, "report.html").writeText(render(projectDir, report))
     }
 
-    private fun render(projectDir: File, targets: Map<String, ReportTarget>, excludedTests: List<String>): String {
+    private fun render(projectDir: File, report: Report): String {
+        val targets = report.targets
         val rows = targets.entries
             .flatMap { (name, target) -> target.mutants.map { name to it } }
             .groupBy { (_, mutant) -> mutant.mutationKey }
@@ -69,7 +78,13 @@ internal object MutationReport {
                     p {
                         +targets.entries.joinToString(" · ") { (name, target) -> target.headline(name) }
                     }
-                    if (excludedTests.isNotEmpty()) p { +"Excluded tests: ${excludedTests.joinToString(", ")}" }
+                    mapOf(
+                        "tests" to report.excludedTests,
+                        "operators" to report.excludedOperators,
+                        "calls" to report.excludedCalls,
+                    ).filterValues { it.isNotEmpty() }.forEach { (kind, excluded) ->
+                        p { +"Excluded $kind: ${excluded.joinToString(", ")}" }
+                    }
                     targets.forEach { (name, target) ->
                         if (target.skippedSources.isNotEmpty()) {
                             p {
@@ -118,7 +133,7 @@ internal object MutationReport {
                         inlineCode("SURVIVED")
                         +": all tests passed with the mutation. "
                         inlineCode("NO_COVERAGE")
-                        +": the baseline run did not execute this comparison. "
+                        +": the baseline run (the tests without mutations) never reached a state where the mutation could change the result. "
                         inlineCode("ABSENT")
                         +": no matching entry in this target's manifest."
                     }

@@ -59,7 +59,6 @@ jvm src/commonMain/kotlin/Route.kt:3:43 KILLED 1..gates → 1..<gates
 jvm src/commonMain/kotlin/Route.kt:7:17 KILLED 0 until rows → 0 .. rows
 jvm src/commonMain/kotlin/Route.kt:7:31 KILLED numbers += row → Unit
 jvm src/jvmMain/kotlin/CoatCheck.kt:4:11 NO_COVERAGE !needsCoat(15) → needsCoat(15)
-jvm src/jvmMain/kotlin/CoatCheck.kt:4:5 NO_COVERAGE check(!needsCoat(15)) → Unit
 jvm src/jvmMain/kotlin/Connection.kt:3:54 KILLED latency < 100 → latency <= 100
 macosArm64 src/commonMain/kotlin/Boarding.kt:10:55 KILLED false → true
 macosArm64 src/commonMain/kotlin/Boarding.kt:10:73 NO_COVERAGE member || guest → guest

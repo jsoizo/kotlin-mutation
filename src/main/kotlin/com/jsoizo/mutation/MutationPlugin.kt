@@ -25,8 +25,8 @@ internal abstract class MutationRunSlot : BuildService<BuildServiceParameters.No
 class MutationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("mutation", MutationExtension::class.java)
-        // A pattern added after the test task was configured would be ignored
-        extension.excludedTests.finalizeValueOnRead()
+        // A value added after the compile or test task was configured would be ignored
+        listOf(extension.excludedTests, extension.excludedOperators, extension.excludedCalls).forEach { it.finalizeValueOnRead() }
         extension.failFast.convention(false)
         project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
             val worker = project.findProperty(WORKER_PROPERTY)
@@ -37,7 +37,7 @@ class MutationPlugin : Plugin<Project> {
             }
             project.tasks.register("testMutant") { task ->
                 task.group = "verification"
-                task.description = "Run boundary mutation tests on supported KMP targets."
+                task.description = "Run mutation testing on the supported targets (JVM and macOS Arm64)."
                 task.notCompatibleWithConfigurationCache("Starts separate Gradle test builds")
                 task.usesService(slot)
                 // Build scripts can refer to this task, so worker builds need it too
@@ -95,7 +95,14 @@ class MutationPlugin : Plugin<Project> {
             failed = failed || result.failed
             target to report
         }
-        MutationReport.write(output, project.projectDir, reportTargets, extension.excludedTests.get().sorted())
+        MutationReport.write(
+            output,
+            project.projectDir,
+            reportTargets,
+            excludedTests = extension.excludedTests.get().sorted(),
+            excludedOperators = extension.excludedOperators.get().sorted().map { it.id },
+            excludedCalls = extension.excludedCalls.get().sorted(),
+        )
         project.logger.lifecycle("Mutation report: ${output.resolve("report.html").toURI()}")
         if (failed) {
             throw GradleException("Mutation testing failed. See $output/report.json")

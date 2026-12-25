@@ -12,7 +12,7 @@ This document describes which mutants Kotlin Mutation creates, what each one doe
 
 ## Operators at a glance
 
-An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 14 operators.
+An operator is a rule that finds expressions and creates mutants from them. The plugin uses all 14 operators except those in [`excludedOperators`](../README.md#exclude-operators-and-calls). A build script writes `boolean-literal` as `MutationOperator.BOOLEAN_LITERAL`.
 
 | Operator | Code | Change | `mutatorName` in reports |
 | --- | --- | --- | --- |
@@ -182,9 +182,10 @@ Skips a call whose value is unused. The receiver and the arguments are not evalu
 
 The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of function values. It also handles `a[k] = v`, which calls `set`, and `a += b`, `a -= b`, `a *= b`, `a /= b`, and `a %= b` where they call a function such as `plusAssign`. It creates no mutant if:
 
+- the function matches [`excludedCalls`](../README.md#exclude-operators-and-calls)
 - the value is used or returned. This includes expression bodies such as `fun close() = connection.close()`
 - the call returns `Nothing`, such as `error("x")`
-- the call is the right side of `?.`; `safe-call` handles it
+- the call is the right side of `?.`; `safe-call` handles it, even if the function matches `excludedCalls`
 - the call initializes a variable declared outside it, such as `run { y = 1 }` for `val y: Int`
 - without the call, a function that must return a value could end without one
 - the call is a constructor call
@@ -321,7 +322,12 @@ Some checks let later code use a value as non-null or as a more specific type. C
 - The rule also covers the code after the `if` when the skipped branch leaves the function or the loop, or assigns the variable. It also covers that code when the branch that runs instead contains a `break`.
 - Checks made through a contract, such as `s.isNullOrEmpty()`, or stored in a `val` are recognized as well.
 - A call without a contract, such as `list.contains(s)`, does not count as a check of `s`.
-- The rule does not cover a use of `s` that accepts `null`: in a string template after its first part, such as `"name: $s"`, as an argument for a nullable Kotlin parameter, such as `s.isNullOrEmpty()`, or in `return s` from a function with a nullable return type. Other uses that accept `null`, such as `val t: String? = s`, still count as relying on the check.
+- After a check that only rules out `null`, the following uses of `s` do not count as relying on the check, because they accept `null`:
+  - in a string template after its first part, such as `"name: $s"`
+  - as an argument for a nullable Kotlin parameter, such as `s.isNullOrEmpty()`
+  - in `return s` from a function with a nullable return type
+  - in a later type check, such as `s is String`
+- Other uses that accept `null`, such as `val t: String? = s`, still count as relying on the check.
 - `call-removal` does not apply this rule. It can remove `require(s != null)`, and a later use of `s` then fails. On Native, that can crash the test process.
 
 ## Several operators on the same code
@@ -337,7 +343,7 @@ Operators work independently, so one line can have several mutants:
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 
-Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, `boolean-literal`, and `copy-argument` list these cases.
+Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, `boolean-literal`, and `copy-argument` list these cases. They skip this code even if the other operator is excluded.
 
 ## How mutants are tested
 
@@ -345,7 +351,9 @@ Some operators skip code that another operator already changes. The sections for
 
 1. **Build:** compile the target once with all mutants included, and compile and link its tests.
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
-3. **Mutants:** for each reached mutant, run the whole test task again in a separate Gradle build with that mutant active.
+3. **Mutants:** for each reached mutant, run the test task again in a separate Gradle build with that mutant active.
+
+The baseline and the runs for mutants skip the tests that match [`excludedTests`](../README.md#exclude-slow-tests).
 
 For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets, and all targets when `org.gradle.daemon=false`, use the Gradle command line. If a build does not stop within 10 seconds after a timeout, the plugin stops the Gradle daemon that runs it.
 
@@ -379,8 +387,9 @@ The first matching row decides the status:
 | The active mutant was not reached, or the list of mutants changed since the baseline | `ERROR` |
 | The time limit was exceeded | `TIMEOUT` |
 | At least one test failed | `KILLED` |
-| No test failed, but the test task did, for example because the test process crashed | `KILLED`, with a reason |
-| Gradle failed for another reason, or the test results are missing or invalid | `ERROR` |
+| No test failed, but the test run failed, for example because the test process crashed | `KILLED`, with a reason |
+| Gradle failed for another reason, for example because a `doLast` action failed after the tests passed | `ERROR` |
+| The test results are missing or invalid | `ERROR` |
 | All tests passed | `SURVIVED` |
 
 `KILLED` and `TIMEOUT` count as detected. `SURVIVED` does not fail the task. `testMutant` fails if any of the following happens:
