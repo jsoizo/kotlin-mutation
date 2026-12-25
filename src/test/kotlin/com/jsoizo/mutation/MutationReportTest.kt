@@ -47,7 +47,14 @@ class MutationReportTest {
             ),
         )
 
-        MutationReport.write(output, directory, targets.mapValues { (_, target) -> target.toReport() }, listOf("*.<Slow>Test", "A.b"))
+        MutationReport.write(
+            output,
+            directory,
+            targets.mapValues { (_, target) -> target.toReport() },
+            excludedTests = listOf("*.<Slow>Test", "A.b"),
+            excludedOperators = listOf("elvis", "range"),
+            excludedCalls = listOf("log.*"),
+        )
 
         val report = File(output, "report.json").readText()
         val expected = Json.parseToJsonElement(
@@ -55,6 +62,8 @@ class MutationReportTest {
             {
               "schemaVersion": 1,
               "excludedTests": ["*.<Slow>Test", "A.b"],
+              "excludedOperators": ["elvis", "range"],
+              "excludedCalls": ["log.*"],
               "targets": {
                 "jvm": {
                   "baseline": {"status": "PASSED", "log": "jvm/0.log"},
@@ -84,7 +93,9 @@ class MutationReportTest {
 
         val html = File(output, "report.html").readText()
         assertTrue(html.contains("<th>Source</th><th>jvm</th><th>native&lt;&amp;&gt;</th>"))
-        assertTrue("<p>Excluded tests: *.&lt;Slow&gt;Test, A.b</p>" in html)
+        assertTrue(
+            "<p>Excluded tests: *.&lt;Slow&gt;Test, A.b</p><p>Excluded operators: elvis, range</p><p>Excluded calls: log.*</p>" in html,
+        )
         assertTrue("<p>native&lt;&amp;&gt; skipped sources outside the module directory: ../shared/&lt;Linked&gt;.kt</p>" in html)
         assertTrue(html.contains("jvm baseline: PASSED · native&lt;&amp;&gt; baseline: PASSED"))
         val firstRow = """<tr><td><small>Logic.kt:1:14</small><code>val less = a &lt; b &amp;&amp; c &gt; d</code>""" +

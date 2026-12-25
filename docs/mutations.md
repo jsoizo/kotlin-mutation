@@ -12,7 +12,7 @@ This document describes which mutants Kotlin Mutation creates, what each one doe
 
 ## Operators at a glance
 
-An operator is a rule that finds expressions and creates mutants from them. The plugin always uses all 14 operators.
+An operator is a rule that finds expressions and creates mutants from them. The plugin uses all 14 operators except those in [`excludedOperators`](../README.md#exclude-operators-and-calls). A build script writes `boolean-literal` as `MutationOperator.BOOLEAN_LITERAL`.
 
 | Operator | Code | Change | `mutatorName` in reports |
 | --- | --- | --- | --- |
@@ -182,9 +182,10 @@ Skips a call whose value is unused. The receiver and the arguments are not evalu
 
 The operator handles calls written as `f()`, `a.f()`, or `a f b`, and calls of function values. It also handles `a[k] = v`, which calls `set`, and `a += b`, `a -= b`, `a *= b`, `a /= b`, and `a %= b` where they call a function such as `plusAssign`. It creates no mutant if:
 
+- the function matches [`excludedCalls`](../README.md#exclude-operators-and-calls)
 - the value is used or returned. This includes expression bodies such as `fun close() = connection.close()`
 - the call returns `Nothing`, such as `error("x")`
-- the call is the right side of `?.`; `safe-call` handles it
+- the call is the right side of `?.`; `safe-call` handles it, even if the function matches `excludedCalls`
 - the call initializes a variable declared outside it, such as `run { y = 1 }` for `val y: Int`
 - without the call, a function that must return a value could end without one
 - the call is a constructor call
@@ -337,7 +338,7 @@ Operators work independently, so one line can have several mutants:
 | `s?.trim()` | `null` |
 | `if (true) 1 else 2` | `false` |
 
-Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, `boolean-literal`, and `copy-argument` list these cases.
+Some operators skip code that another operator already changes. The sections for `negation`, `safe-call`, `safe-cast`, `call-removal`, `boolean-literal`, and `copy-argument` list these cases. They skip this code even if the other operator is excluded.
 
 ## How mutants are tested
 

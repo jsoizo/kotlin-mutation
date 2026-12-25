@@ -10,6 +10,8 @@ internal enum class ReportStatus {
 internal data class Report(
     val schemaVersion: Int,
     val excludedTests: List<String> = emptyList(),
+    val excludedOperators: List<String> = emptyList(),
+    val excludedCalls: List<String> = emptyList(),
     val targets: Map<String, ReportTarget>,
 )
 
