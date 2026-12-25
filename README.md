@@ -102,7 +102,7 @@ mutation {
 }
 ```
 
-- `excludedCalls` takes qualified function names. `*` matches any text, including dots. The name of a class or interface function also matches the functions that override it. For an extension function, use the package name, such as `kotlin.collections.sort`.
+- `excludedCalls` takes qualified function names. `*` matches any text, including dots. The name of a class or interface function also matches the functions that override it. For an extension function, use the package name, such as `kotlin.collections.sort`. For a function of a companion object, include the object, such as `com.example.Service.Companion.audit`. A type alias does not match. For example, use `java.lang.StringBuilder` instead of `kotlin.text.StringBuilder` on the JVM.
 - `excludedCalls` affects only the mutation that skips the whole call. The arguments still get mutations.
 
 The report lists both settings. There is no warning for a name in `excludedCalls` that matches no function.
