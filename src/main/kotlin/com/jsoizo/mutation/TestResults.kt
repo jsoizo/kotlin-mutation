@@ -35,8 +35,10 @@ internal fun readTestResults(directory: Path, failFast: Boolean): TestResults {
 
 private data class TestRecord(val testCase: TestCase, val failure: Boolean, val error: Boolean, val interrupted: Boolean)
 
-// The Kotlin Gradle plugin reports the test that was running when the Native test process stopped as failed
-private const val INTERRUPTED_TEST_MESSAGE = "Test running process exited unexpectedly"
+// The Kotlin Gradle plugin reports the test that was running when the Native test process stopped as failed.
+// Kotlin 2.5 records a message, while 2.3 and 2.4 record only an unknown type.
+private fun reportsInterruptedTest(result: Element): Boolean =
+    "Test running process exited unexpectedly" in result.getAttribute("message") || result.getAttribute("type") == "Unknown"
 
 private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
     val suite = parser.parse(path.toFile()).documentElement
@@ -54,7 +56,7 @@ private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
             TestCase(element.getAttribute("classname"), element.getAttribute("name"), skipped = "skipped" in tags),
             failure = "failure" in tags,
             error = "error" in tags,
-            interrupted = results.any { INTERRUPTED_TEST_MESSAGE in it.getAttribute("message") },
+            interrupted = results.any(::reportsInterruptedTest),
         )
     }
     val counts = mapOf(

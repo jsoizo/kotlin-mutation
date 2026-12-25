@@ -56,17 +56,23 @@ class TestResultsTest {
 
     @Test
     fun omitsTheTestThatFailFastInterruptedUnlessNoOtherTestFailed() {
-        val interrupted = """
-            <testcase classname="B" name="interrupted">
-                <failure message="java.lang.Error: Test running process exited unexpectedly.&#10;Current test: interrupted"/>
-            </testcase>
-        """
-        writeSuite("B", """tests="1" failures="1"""", interrupted)
-        assertEquals(listOf("B.interrupted"), readTestResults(directory, failFast = true).failedTests)
+        val failuresByKotlinLine = mapOf(
+            "2.3 and 2.4" to """<failure message="Unknown" type="Unknown"/>""",
+            "2.5" to """<failure message="java.lang.Error: Test running process exited unexpectedly.&#10;Current test: b" type="java.lang.Error"/>""",
+        )
+        for ((kotlin, failure) in failuresByKotlinLine) {
+            writeSuite("A", """tests="1"""", """<testcase classname="A" name="a"/>""")
+            writeSuite("B", """tests="1" failures="1"""", """<testcase classname="B" name="b">$failure</testcase>""")
+            assertEquals(listOf("B.b"), readTestResults(directory, failFast = true).failedTests, kotlin)
 
-        writeSuite("A", """tests="1" failures="1"""", """<testcase classname="A" name="failed"><failure/></testcase>""")
-        assertEquals(listOf("A.failed"), readTestResults(directory, failFast = true).failedTests)
-        assertEquals(listOf("A.failed", "B.interrupted"), readTestResults(directory, failFast = false).failedTests)
+            writeSuite(
+                "A",
+                """tests="1" failures="1"""",
+                """<testcase classname="A" name="a"><failure message="kotlin.AssertionError" type="kotlin.AssertionError"/></testcase>""",
+            )
+            assertEquals(listOf("A.a"), readTestResults(directory, failFast = true).failedTests, kotlin)
+            assertEquals(listOf("A.a", "B.b"), readTestResults(directory, failFast = false).failedTests, kotlin)
+        }
     }
 
     private fun writeSuite(name: String, attributes: String, testCases: String) =
