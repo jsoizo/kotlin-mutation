@@ -36,7 +36,7 @@ class MutationPlugin : Plugin<Project> {
             }
             project.tasks.register("testMutant") { task ->
                 task.group = "verification"
-                task.description = "Run boundary mutation tests on supported KMP targets."
+                task.description = "Run mutation tests on supported KMP targets."
                 task.notCompatibleWithConfigurationCache("Starts separate Gradle test builds")
                 task.usesService(slot)
                 // Build scripts can refer to this task, so worker builds need it too

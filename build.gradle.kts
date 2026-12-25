@@ -24,7 +24,7 @@ gradlePlugin {
             id = libs.plugins.mutation.get().pluginId
             implementationClass = "com.jsoizo.mutation.MutationPlugin"
             displayName = "Kotlin Multiplatform mutation testing"
-            description = "Run boundary mutations against JVM and macOS Arm64 tests."
+            description = "Run mutation tests for Kotlin Multiplatform projects on JVM and macOS Arm64."
         }
     }
 }

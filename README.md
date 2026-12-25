@@ -21,6 +21,7 @@ A Gradle plugin for mutation testing Kotlin Multiplatform projects. The `testMut
 | `+=`, `-=`, `*=`, `/=`, `%=` | `+=` ↔ `-=`, `*=` ↔ `/=`, `%=` → `*=`, if the type has a matching operator |
 | `..`, `..<`, `until` | Switch whether the range includes its end (`..` ↔ `..<`, `until` → `..`) |
 | `break`, `continue` | Swap the two jumps (`break` ↔ `continue`), keeping the label |
+| `u.copy(name = n)` on a data class | Omit one argument, so the property keeps its old value; the argument is still evaluated |
 
 For the exact rules of each mutation and how its status is decided, see the [mutation specification](docs/mutations.md).
 

@@ -118,7 +118,7 @@ internal object MutationReport {
                         inlineCode("SURVIVED")
                         +": all tests passed with the mutation. "
                         inlineCode("NO_COVERAGE")
-                        +": the baseline run did not execute this comparison. "
+                        +": the baseline run never reached a state where the mutation could change the result. "
                         inlineCode("ABSENT")
                         +": no matching entry in this target's manifest."
                     }
