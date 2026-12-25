@@ -34,12 +34,10 @@ private val mutationEnvironment = setOf(ACTIVE_ID_ENV, HITS_ENV)
 internal fun daemonPidFile(hits: Path): Path = hits.resolveSibling("${hits.fileName}.pid")
 
 internal sealed interface GradleRun {
-    val hits: Set<Int>
-
-    data class Completed(val exitCode: Int, override val hits: Set<Int>) : GradleRun
+    data class Completed(val exitCode: Int, val hits: Set<Int>) : GradleRun
 
     /** [hits] leaves out a mutant that was reached only while the run was being stopped. */
-    data class TimedOut(val seconds: Int, override val hits: Set<Int>) : GradleRun
+    data class TimedOut(val seconds: Int, val hits: Set<Int>) : GradleRun
 }
 
 /** Only a mutant that was reached can cause an endless run, and starting Gradle can take much longer than usual. */
@@ -75,16 +73,17 @@ private fun recordedHits(hits: Path): Set<Int> =
     Files.newDirectoryStream(hits).use { paths -> paths.map { it.fileName.toString().toInt() }.toSet() }
 
 private class Deadline(private val limit: TimeLimit, private val hits: Path, private val activeId: Int) {
-    private val start = TimeSource.Monotonic.markNow()
-
     /** Calls [isFinished], which waits for the given time, until it returns `true` or the time is over. */
     fun await(isFinished: (Duration) -> Boolean): GradleRun.TimedOut? {
+        val hit = hits.resolve("$activeId")
+        val start = TimeSource.Monotonic.markNow()
         var reached: TimeSource.Monotonic.ValueTimeMark? = null
         while (!isFinished(100.milliseconds)) {
-            val recorded = recordedHits(hits)
-            if (reached == null && activeId in recorded) reached = TimeSource.Monotonic.markNow()
+            if (reached == null && Files.exists(hit)) reached = TimeSource.Monotonic.markNow()
             val seconds = if (reached == null) limit.secondsToReachMutant else limit.secondsAfterwards
-            if ((reached ?: start).elapsedNow() > seconds.seconds) return GradleRun.TimedOut(seconds, recorded)
+            if ((reached ?: start).elapsedNow() > seconds.seconds) {
+                return GradleRun.TimedOut(seconds, if (reached == null) emptySet() else setOf(activeId))
+            }
         }
         return null
     }
@@ -140,13 +139,13 @@ private fun runToolingBuild(
         val timedOut = try {
             if (deadline == null) finished.get()
             deadline?.await { finished.isDoneWithin(it) }
-        } catch (error: Exception) {
+        } catch (interrupted: InterruptedException) {
             try {
                 cancelBuild()
-            } catch (cancellationError: Exception) {
-                error.addSuppressed(cancellationError)
+            } catch (error: Exception) {
+                interrupted.addSuppressed(error)
             }
-            throw error
+            throw interrupted
         }
         if (timedOut != null) {
             cancelBuild()
@@ -197,9 +196,9 @@ private fun awaitExit(process: Process, hits: Path, deadline: Deadline?): Gradle
     val timedOut = deadline?.await { process.waitFor(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
     if (timedOut != null) terminate(process, hits)
     timedOut ?: GradleRun.Completed(process.waitFor(), recordedHits(hits))
-} catch (error: Exception) {
+} catch (interrupted: InterruptedException) {
     terminate(process, hits)
-    throw error
+    throw interrupted
 }
 
 private fun terminate(process: Process, hits: Path) {

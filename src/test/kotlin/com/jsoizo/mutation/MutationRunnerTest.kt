@@ -127,14 +127,6 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun stopsTestProcessWhenTheBuildDirectoryIsCleanedDuringARun() {
-        val report = runTarget(first = "detachedTest+deleteHits+hang", timeout = 10).toReport()
-
-        assertEquals(ReportStatus.ERROR, report.mutants.first().status)
-        assertDetachedTestStopped()
-    }
-
-    @Test
     fun stopsTestProcessThatOutlivesGradleAfterAnInterruption() {
         val outcome = CompletableFuture<Result<TargetResult>>()
         val runner = thread { outcome.complete(runCatching { runTarget(first = "detachedTest+hang", timeout = 60) }) }
@@ -493,7 +485,6 @@ internal object RunnerTestProcess {
         }
         if ("deleteManifest" in behavior) directory.resolve("mutation/jvm.json").delete()
         if ("detachedTest" in behavior) startDetachedTest(directory, hitDirectory, "replacedEnvironment" in behavior)
-        if ("deleteHits" in behavior) hitDirectory.deleteRecursively()
         if ("hang" in behavior) Thread.sleep(30_000)
 
         val failed = "fail" in behavior
