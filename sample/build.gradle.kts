@@ -18,6 +18,11 @@ kotlin {
     }
 }
 
+mutation {
+    // Only this test detects the removal of sort() in boardingOrder, so that mutation survives
+    excludedTests.add("sample.LongPassengerListTest")
+}
+
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
 
 val jvmMain = kotlin.targets.getByName("jvm").compilations.getByName("main")
