@@ -174,6 +174,16 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun failFastAppliesOnlyToMutantsAndDoesNotReportMissingTests() {
+        val report = runTarget(first = "fail+otherTest", second = "otherTest", failFast = true).toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+        assertEquals(listOf(null, "test inventory differs from baseline"), report.mutants.take(2).map { it.reason })
+        val passedValues = (0..2).map { directory.resolve("output/jvm/$it.log").readLines().single { line -> "FAIL_FAST=" in line } }
+        assertEquals(listOf("FAIL_FAST=false", "FAIL_FAST=true", "FAIL_FAST=true"), passedValues)
+    }
+
+    @Test
     fun countsTestProcessCrashAsKilled() {
         val result = runTarget(first = "crash", second = "crash+noXml")
         val report = result.toReport()
@@ -287,7 +297,7 @@ class MutationRunnerTest {
         val report = MutationRunner(
             "jvm", directory, directory.resolve("output"),
             GradleCommand.Cli(listOf(directory.resolve("missing-gradle").path)),
-            ":shared:buildMutationTests", ":shared:jvmTest", null,
+            ":shared:buildMutationTests", ":shared:jvmTest", null, failFast = false,
         ).run().toReport()
 
         assertNull(report.baseline)
@@ -407,6 +417,7 @@ class MutationRunnerTest {
         first: String = "fail",
         second: String = "pass",
         timeout: Int? = 10,
+        failFast: Boolean = false,
     ): TargetResult {
         val java = File(System.getProperty("java.home"), "bin/java")
         val classpath = listOf(RunnerTestProcess::class.java, Unit::class.java).joinToString(File.pathSeparator) {
@@ -417,7 +428,7 @@ class MutationRunnerTest {
         )
         return MutationRunner(
             "jvm", directory, directory.resolve("output"),
-            GradleCommand.Cli(command), ":shared:buildMutationTests", ":shared:jvmTest", timeout,
+            GradleCommand.Cli(command), ":shared:buildMutationTests", ":shared:jvmTest", timeout, failFast,
         ).run()
     }
 
@@ -433,6 +444,7 @@ internal object RunnerTestProcess {
         val activeId = gradleArgs.single { it.startsWith("-P$ACTIVE_ID_PROPERTY=") }.substringAfter('=')
         val hitDirectory = File(gradleArgs.single { it.startsWith("-P$HITS_PROPERTY=") }.substringAfter('='))
         println("ACTIVE_ID=$activeId")
+        gradleArgs.singleOrNull { it.startsWith("-P$FAIL_FAST_PROPERTY=") }?.let { println("FAIL_FAST=${it.substringAfter('=')}") }
         when (val tasks = gradleArgs.filterNot { it.startsWith("-P") }) {
             listOf(":shared:buildMutationTests") -> build(directory, args[1])
             listOf(":shared:jvmTest", "--rerun") ->

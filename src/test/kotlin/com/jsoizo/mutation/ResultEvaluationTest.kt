@@ -41,10 +41,10 @@ class ResultEvaluationTest {
         val reached = TestExecution.Timeout(log, setOf(1), 4)
         val unreached = TestExecution.Timeout(log, emptySet(), 4)
 
-        assertEquals(MutationVerdict.Timeout(log, 4), evaluateMutant(reached, baseline, 1, sitesUnchanged = true))
+        assertEquals(MutationVerdict.Timeout(log, 4), evaluateMutant(reached, baseline, 1, sitesUnchanged = true, failFast = false))
         assertEquals(
             MutationVerdict.Error("Gradle exceeded 4s; expected hit for 1, found []; mutation sites changed after the baseline", log),
-            evaluateMutant(unreached, baseline, 1, sitesUnchanged = false),
+            evaluateMutant(unreached, baseline, 1, sitesUnchanged = false, failFast = false),
         )
     }
 
@@ -56,15 +56,15 @@ class ResultEvaluationTest {
 
         assertEquals(
             MutationVerdict.Killed(log, KillCause.TestFailures(failures), testInventoryChanged = true),
-            evaluateMutant(run, baseline, 1, sitesUnchanged = true),
+            evaluateMutant(run, baseline, 1, sitesUnchanged = true, failFast = false),
         )
         assertEquals(
             MutationVerdict.Error("test inventory differs from baseline; mutation sites changed after the baseline", log, failures),
-            evaluateMutant(run, baseline, 1, sitesUnchanged = false),
+            evaluateMutant(run, baseline, 1, sitesUnchanged = false, failFast = false),
         )
         assertEquals(
             MutationVerdict.Error("expected hit for 1, found [2, 3]", log, failures),
-            evaluateMutant(run.copy(hits = setOf(3, 2)), baseline, 1, sitesUnchanged = true),
+            evaluateMutant(run.copy(hits = setOf(3, 2)), baseline, 1, sitesUnchanged = true, failFast = false),
         )
     }
 
@@ -74,7 +74,7 @@ class ResultEvaluationTest {
 
         assertEquals(
             MutationVerdict.Error("invalid test XML; mutation sites changed after the baseline", log),
-            evaluateMutant(run, baseline, 1, sitesUnchanged = false),
+            evaluateMutant(run, baseline, 1, sitesUnchanged = false, failFast = false),
         )
     }
 }

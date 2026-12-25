@@ -65,8 +65,10 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
             HITS_ENV to project.providers.gradleProperty(HITS_PROPERTY).get(),
         )
         task.inputs.properties(environment)
+        val failFast = project.providers.gradleProperty(FAIL_FAST_PROPERTY).orNull.toBoolean()
         when (task) {
             is Test -> {
+                if (failFast) task.failFast = true
                 task.environment(environment)
                 // Unlike the environment, these survive a doFirst action that calls setEnvironment
                 task.jvmArgumentProviders.add(
@@ -80,6 +82,7 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
             is KotlinNativeTest -> {
                 environment.forEach { (key, value) -> task.environment(key, value) }
                 task.addRunListener(failureRecorder)
+                if (failFast) task.addTestListener(NativeFailFast(Path.of(environment.getValue(HITS_ENV))))
                 task.doLast {
                     if (environment.any { (key, value) -> task.environment[key] != value }) {
                         throw GradleException(
@@ -117,6 +120,17 @@ private class TestRunFailureRecorder(private val marker: File) : TestListener, K
     private fun record() {
         marker.parentFile.mkdirs()
         marker.createNewFile()
+    }
+}
+
+/** Kotlin/Native test tasks do not support Gradle's `failFast` ([KT-32108](https://youtrack.jetbrains.com/issue/KT-32108)). */
+private class NativeFailFast(private val hits: Path) : TestListener {
+    override fun beforeSuite(suite: TestDescriptor) = Unit
+    override fun afterSuite(suite: TestDescriptor, result: TestResult) = Unit
+    override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+
+    override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
+        if (result.resultType == TestResult.ResultType.FAILURE) stopTestProcesses(hits)
     }
 }
 

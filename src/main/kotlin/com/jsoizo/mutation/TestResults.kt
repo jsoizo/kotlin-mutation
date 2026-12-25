@@ -15,7 +15,7 @@ internal data class TestResults(val tests: Map<TestCase, Int>, val failedTests: 
 
 internal fun deleteTestResults(directory: Path) = xmlFiles(directory).forEach { Files.delete(it) }
 
-internal fun readTestResults(directory: Path): TestResults {
+internal fun readTestResults(directory: Path, failFast: Boolean): TestResults {
     val parser = DocumentBuilderFactory.newDefaultInstance().apply {
         setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -25,13 +25,18 @@ internal fun readTestResults(directory: Path): TestResults {
     parser.setErrorHandler(DefaultHandler())
 
     val records = xmlFiles(directory).flatMap { readSuite(parser, it) }
+    val failures = records.filter { it.failure || it.error }
+    val detections = if (failFast) failures.filterNot { it.interrupted }.ifEmpty { failures } else failures
     return TestResults(
         tests = records.groupingBy { it.testCase }.eachCount(),
-        failedTests = records.filter { it.failure || it.error }.map { "${it.testCase.className}.${it.testCase.name}" }.sorted(),
+        failedTests = detections.map { "${it.testCase.className}.${it.testCase.name}" }.sorted(),
     )
 }
 
-private data class TestRecord(val testCase: TestCase, val failure: Boolean, val error: Boolean)
+private data class TestRecord(val testCase: TestCase, val failure: Boolean, val error: Boolean, val interrupted: Boolean)
+
+// The Kotlin Gradle plugin reports the test that was running when the Native test process stopped as failed
+private const val INTERRUPTED_TEST_MESSAGE = "Test running process exited unexpectedly"
 
 private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
     val suite = parser.parse(path.toFile()).documentElement
@@ -43,11 +48,13 @@ private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
         require(element.hasAttribute("classname") && element.hasAttribute("name")) {
             "missing classname or name attribute on testcase in ${path.fileName}"
         }
-        val tags = element.childElements().map { it.tagName }.toSet()
+        val results = element.childElements().toList()
+        val tags = results.map { it.tagName }.toSet()
         TestRecord(
             TestCase(element.getAttribute("classname"), element.getAttribute("name"), skipped = "skipped" in tags),
             failure = "failure" in tags,
             error = "error" in tags,
+            interrupted = results.any { INTERRUPTED_TEST_MESSAGE in it.getAttribute("message") },
         )
     }
     val counts = mapOf(

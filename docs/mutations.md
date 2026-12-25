@@ -351,6 +351,8 @@ For JVM targets, the plugin starts each build through the Gradle Tooling API. Th
 
 The tests need no changes. Only the tests of the same module and target are used.
 
+With [`failFast`](../README.md#stop-at-the-first-failed-test), the run for a mutant stops after the first failed test. The baseline still runs every test. JVM targets use `failFast` of the Gradle test task. Kotlin/Native test tasks do not support it, so the plugin stops the test process. The Kotlin Gradle plugin records the test that was running at that moment as failed, and the report leaves that test out.
+
 ### Reached mutants
 
 A mutant is reached when a run gets to a point where the change can matter. A mutant that the baseline does not reach becomes `NO_COVERAGE` and is not run, even if the line itself was executed.
