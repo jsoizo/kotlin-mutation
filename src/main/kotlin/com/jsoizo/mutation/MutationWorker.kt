@@ -71,6 +71,10 @@ internal fun configureWorker(project: Project) {
                 task.jvmArgumentProviders.add(
                     CommandLineArgumentProvider { environment.map { (key, value) -> "-D$key=$value" } },
                 )
+                // Test JVMs wait up to 2 minutes for the lock of Kover's result file, for example if a stopped JVM left it behind
+                project.gradle.taskGraph.whenReady {
+                    task.jvmArgumentProviders.removeIf { it.javaClass.name.startsWith("kotlinx.kover.") }
+                }
             }
             is KotlinNativeTest -> {
                 environment.forEach { (key, value) -> task.environment(key, value) }

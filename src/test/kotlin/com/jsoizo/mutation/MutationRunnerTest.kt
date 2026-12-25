@@ -80,6 +80,13 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun startsTheTimeLimitWhenTheMutantIsReached() {
+        val report = runTarget(first = "fail", second = "startsLate", timeout = null).toReport()
+
+        assertEquals(listOf(ReportStatus.KILLED, ReportStatus.SURVIVED, ReportStatus.NO_COVERAGE), report.mutants.map { it.status })
+    }
+
+    @Test
     fun rejectsVerdictsAfterMutationSitesChange() {
         for (change in listOf("editSource", "deleteManifest")) {
             val result = runTarget(first = "fail+$change", second = "pass")
@@ -116,6 +123,14 @@ class MutationRunnerTest {
     fun stopsTestProcessWithAReplacedEnvironmentAfterATimeout() {
         runTarget(first = "detachedTest+replacedEnvironment+hang", timeout = 3)
 
+        assertDetachedTestStopped()
+    }
+
+    @Test
+    fun stopsTestProcessWhenTheBuildDirectoryIsCleanedDuringARun() {
+        val report = runTarget(first = "detachedTest+deleteHits+hang", timeout = 10).toReport()
+
+        assertEquals(ReportStatus.ERROR, report.mutants.first().status)
         assertDetachedTestStopped()
     }
 
@@ -463,6 +478,7 @@ internal object RunnerTestProcess {
 
     private fun test(directory: File, hitDirectory: File, activeId: String, behavior: Set<String>) {
         directory.resolve("invocations.txt").appendText("$activeId\n")
+        if ("startsLate" in behavior) Thread.sleep(15_000)
         val hits = when {
             "noHit" in behavior -> emptyList()
             activeId == "0" -> listOf("1", "2")
@@ -470,12 +486,14 @@ internal object RunnerTestProcess {
             else -> listOf(activeId)
         }
         hits.forEach { hitDirectory.resolve(it).createNewFile() }
+        if ("startsLate" in behavior) Thread.sleep(1_000)
         if ("editSource" in behavior) {
             val manifest = directory.resolve("mutation/jvm.json")
             manifest.writeText(manifest.readText().replace("a < b", "b < a"))
         }
         if ("deleteManifest" in behavior) directory.resolve("mutation/jvm.json").delete()
         if ("detachedTest" in behavior) startDetachedTest(directory, hitDirectory, "replacedEnvironment" in behavior)
+        if ("deleteHits" in behavior) hitDirectory.deleteRecursively()
         if ("hang" in behavior) Thread.sleep(30_000)
 
         val failed = "fail" in behavior

@@ -71,6 +71,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "failing-baseline" to listOf("ERROR", "ERROR", "ERROR"),
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
+                "kover" to verdicts,
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
