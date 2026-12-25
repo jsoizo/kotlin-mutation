@@ -52,6 +52,11 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
             "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${project.projectDir.absolutePath}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
         )
+        val exclusions = extension.excludedOperators.get().map { "excludedOperator=${it.id}" } +
+            extension.excludedCalls.get().map { "excludedCall=$it" }
+        task.compilerOptions.freeCompilerArgs.addAll(
+            exclusions.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:$it") },
+        )
     }
     project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java).configure { task ->
         task.reports.junitXml.required.set(true)

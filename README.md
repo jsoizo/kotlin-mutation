@@ -89,6 +89,25 @@ mutation {
 
 The patterns work as in Gradle's [test filter](https://docs.gradle.org/current/userguide/java_testing.html#test_filtering) and apply to all targets. Start each one with the package or `*.`, because Kotlin/Native does not match a class name alone. Tasks such as `jvmTest` still run these tests. A mutation that only an excluded test detects becomes `SURVIVED` or `NO_COVERAGE`. The report lists the patterns.
 
+### Exclude operators and calls
+
+The plugin uses every [mutation operator](docs/mutations.md#operators-at-a-glance). To create fewer mutations, list the operators to leave out and the functions whose calls must not be skipped:
+
+```kotlin
+import com.jsoizo.mutation.MutationOperator
+
+mutation {
+    excludedOperators.add(MutationOperator.BOOLEAN_LITERAL)
+    excludedCalls.add("com.example.Logger.debug")
+    excludedCalls.add("com.example.metrics.*")
+}
+```
+
+- `excludedCalls` takes qualified function names. `*` matches any text, including dots. The name of a class or interface function also matches the functions that override it. For an extension function, use the package name, such as `kotlin.collections.sort`. For a function of a companion object, include the object, such as `com.example.Service.Companion.audit`. A type alias does not match. For example, use `java.lang.StringBuilder` instead of `kotlin.text.StringBuilder` on the JVM.
+- `excludedCalls` affects only the mutation that skips the whole call. The arguments still get mutations.
+
+The report lists both settings. There is no warning for a name in `excludedCalls` that matches no function.
+
 ## Read the results
 
 Each row in `report.html` represents one mutation, showing its location, source line, mutation operator, change (`original → replacement`), and status per target. Distinct mutations at the same position appear on separate rows.
@@ -119,7 +138,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ### JSON report
 
-`report.json` contains a top-level `schemaVersion` (`1`), a `targets` object, and the `excludedTests` patterns if there are any. Each target has a `baseline` result and a `mutants` array. If the list of mutations could not be loaded, `manifestError` replaces `baseline`. `skippedSources` lists sources outside the module directory. Each mutant has these fields:
+`report.json` contains a top-level `schemaVersion` (`1`), a `targets` object, and the values of `excludedTests`, `excludedOperators`, and `excludedCalls` if there are any. Each target has a `baseline` result and a `mutants` array. If the list of mutations could not be loaded, `manifestError` replaces `baseline`. `skippedSources` lists sources outside the module directory. Each mutant has these fields:
 
 | Field | Meaning |
 | --- | --- |

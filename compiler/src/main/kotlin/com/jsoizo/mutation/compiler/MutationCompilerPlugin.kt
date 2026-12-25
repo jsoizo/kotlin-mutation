@@ -17,6 +17,8 @@ internal val manifestPath = CompilerConfigurationKey.create<File>("Kotlin Mutati
 internal val sourceRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation source root")
 internal val toolsRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation tools root")
 internal val operatorIds = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation operator ids")
+internal val excludedOperatorIds = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation excluded operator ids")
+internal val excludedCallPatterns = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation excluded calls")
 
 class MutationCommandLineProcessor : CommandLineProcessor {
     override val pluginId = PLUGIN_ID
@@ -28,11 +30,25 @@ class MutationCommandLineProcessor : CommandLineProcessor {
             "operator", "<id>", "Mutation operator to use instead of the default ones",
             required = false, allowMultipleOccurrences = true,
         ),
+        CliOption(
+            "excludedOperator", "<id>", "Mutation operator to leave out",
+            required = false, allowMultipleOccurrences = true,
+        ),
+        CliOption(
+            "excludedCall", "<pattern>", "Qualified name of functions whose calls are not removed",
+            required = false, allowMultipleOccurrences = true,
+        ),
     )
 
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
-        if (option.optionName == "operator") {
-            configuration.add(operatorIds, value)
+        val listKey = when (option.optionName) {
+            "operator" -> operatorIds
+            "excludedOperator" -> excludedOperatorIds
+            "excludedCall" -> excludedCallPatterns
+            else -> null
+        }
+        if (listKey != null) {
+            configuration.add(listKey, value)
             return
         }
         val key = when (option.optionName) {
@@ -57,9 +73,15 @@ class MutationCompilerPluginRegistrar : CompilerPluginRegistrar() {
         val manifest = configuration.get(manifestPath) ?: return
         val sourceRoot = configuration.getNotNull(sourceRootPath)
         val toolsRoot = configuration.get(toolsRootPath)
-        val operators = configuration.get(operatorIds)?.map { id ->
-            requireNotNull(mutationOperators.find { it.id == id }) { "Unknown Kotlin Mutation operator: $id" }
-        } ?: mutationOperators.filter { it.enabledByDefault }
-        IrGenerationExtension.registerExtension(MutationIrExtension(manifest, sourceRoot, toolsRoot, operators))
+        val operators = configuration.get(operatorIds)?.map(::operatorWithId) ?: mutationOperators.filter { it.enabledByDefault }
+        val excludedOperators = configuration.getList(excludedOperatorIds).map(::operatorWithId)
+        val extension = MutationIrExtension(
+            manifest, sourceRoot, toolsRoot, operators - excludedOperators,
+            excludedCalls = configuration.getList(excludedCallPatterns),
+        )
+        IrGenerationExtension.registerExtension(extension)
     }
 }
+
+private fun operatorWithId(id: String): MutationOperator =
+    requireNotNull(mutationOperators.find { it.id == id }) { "Unknown Kotlin Mutation operator: $id" }

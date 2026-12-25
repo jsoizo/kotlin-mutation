@@ -10,4 +10,14 @@ interface MutationExtension {
      * Kotlin/Native does not match a class name without its package or `*.`.
      */
     val excludedTests: SetProperty<String>
+
+    /** Operators that create no mutations. The plugin uses all other operators. */
+    val excludedOperators: SetProperty<MutationOperator>
+
+    /**
+     * Functions whose calls [MutationOperator.CALL_REMOVAL] does not skip, for example because they only write logs.
+     * Uses qualified names such as `com.example.Logger.debug`, where `*` matches any text. A name also matches the functions
+     * that override it. Other operators still change the arguments of these calls.
+     */
+    val excludedCalls: SetProperty<String>
 }

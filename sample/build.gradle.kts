@@ -21,6 +21,7 @@ kotlin {
 mutation {
     // Only this test detects the removal of sort() in boardingOrder, so that mutation survives
     excludedTests.add("sample.LongPassengerListTest")
+    excludedCalls.add("kotlin.check")
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }

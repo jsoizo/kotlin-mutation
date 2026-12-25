@@ -32,7 +32,9 @@ import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.classOrNull
 import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.types.isUnit
+import org.jetbrains.kotlin.ir.util.allOverridden
 import org.jetbrains.kotlin.ir.util.defaultValueForType
+import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.util.isBoxedArray
 import org.jetbrains.kotlin.ir.util.isPrimitiveArray
 import org.jetbrains.kotlin.ir.util.isUnsignedArray
@@ -61,7 +63,7 @@ private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant?
     val call = (expression.coercedToUnit() ?: expression) as? IrCall ?: return null
     if (!call.isWrittenCall() || call.symbol.owner.isArrayMember()) return null
     if (call.type.isNothing() || !isValueUnused(expression) || call.initializesOuterVariable()) return null
-    if (expression.type.isValueClass() || canLeaveFunctionWithoutResult(call)) return null
+    if (expression.type.isValueClass() || canLeaveFunctionWithoutResult(call) || isExcluded(call.symbol.owner)) return null
     val range = rangeOf(call) ?: return null
 
     return Mutant("CallRemoval", range, "Unit") { current ->
@@ -73,6 +75,11 @@ private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant?
 private fun IrCall.isWrittenCall(): Boolean = when (origin) {
     null, IrStatementOrigin.INVOKE -> true
     else -> symbol.owner.name.asString() == assignmentFunctions[origin]
+}
+
+private fun MutationContext.isExcluded(function: IrSimpleFunction): Boolean {
+    val names = function.allOverridden(includeSelf = true).mapNotNull { it.fqNameWhenAvailable?.asString() }
+    return excludedCalls.any { pattern -> names.any(pattern::matches) }
 }
 
 /** Without `array[i++] = x`, a loop that needs `i++` could run forever. */

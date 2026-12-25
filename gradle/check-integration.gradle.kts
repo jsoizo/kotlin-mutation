@@ -73,6 +73,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "kover" to verdicts,
                 "excluded-tests" to listOf("NO_COVERAGE", "SURVIVED", "NO_COVERAGE"),
+                "excluded-operators" to emptyList(),
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
