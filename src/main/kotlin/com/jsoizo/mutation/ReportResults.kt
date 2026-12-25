@@ -7,7 +7,11 @@ internal enum class ReportStatus {
 }
 
 @Serializable
-internal data class Report(val schemaVersion: Int, val targets: Map<String, ReportTarget>)
+internal data class Report(
+    val schemaVersion: Int,
+    val excludedTests: List<String> = emptyList(),
+    val targets: Map<String, ReportTarget>,
+)
 
 @Serializable
 internal data class ReportTarget(

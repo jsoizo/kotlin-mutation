@@ -9,6 +9,8 @@ repositories { mavenCentral() }
 val scenario = providers.gradleProperty("integration.scenario").get()
 if (scenario == "kover") apply(plugin = "org.jetbrains.kotlinx.kover")
 
+if (scenario == "excluded-tests") mutation { excludedTests.add("integration.LimitsTest.checksBoundary") }
+
 kotlin {
     jvm()
     if (scenario == "cross-target") macosArm64()

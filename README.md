@@ -75,6 +75,19 @@ CI runs every pair on the JVM. A manual `workflow_dispatch` run also tests 2.3.2
 
 4. Run `./gradlew testMutant` for a single-module project, or `./gradlew :shared:testMutant` for a `shared` subproject. Open `build/mutation/report.html` in that module, or read `build/mutation/report.json` for machine-readable output.
 
+### Exclude slow tests
+
+The tests run once per covered mutation, so a few slow tests can take most of the time. To leave them out of mutation testing, list them in `build.gradle.kts`:
+
+```kotlin
+mutation {
+    excludedTests.add("com.example.LargeFileTest")
+    excludedTests.add("*.CsvTest.readsManyRows*")
+}
+```
+
+The patterns work as in Gradle's [test filter](https://docs.gradle.org/current/userguide/java_testing.html#test_filtering) and apply to all targets. Start each one with the package or `*.`, because Kotlin/Native does not match a class name alone. Tasks such as `jvmTest` still run these tests. A mutation that only an excluded test detects becomes `SURVIVED` or `NO_COVERAGE`. The report lists the patterns.
+
 ## Read the results
 
 Each row in `report.html` represents one mutation, showing its location, source line, mutation operator, change (`original → replacement`), and status per target. Distinct mutations at the same position appear on separate rows.
@@ -105,7 +118,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ### JSON report
 
-`report.json` contains a top-level `schemaVersion` (`1`) and a `targets` object. Each target has a `baseline` result and a `mutants` array. If the list of mutations could not be loaded, `manifestError` replaces `baseline`. `skippedSources` lists sources outside the module directory. Each mutant has these fields:
+`report.json` contains a top-level `schemaVersion` (`1`), a `targets` object, and the `excludedTests` patterns if there are any. Each target has a `baseline` result and a `mutants` array. If the list of mutations could not be loaded, `manifestError` replaces `baseline`. `skippedSources` lists sources outside the module directory. Each mutant has these fields:
 
 | Field | Meaning |
 | --- | --- |

@@ -24,9 +24,12 @@ internal abstract class MutationRunSlot : BuildService<BuildServiceParameters.No
 
 class MutationPlugin : Plugin<Project> {
     override fun apply(project: Project) {
+        val extension = project.extensions.create("mutation", MutationExtension::class.java)
+        // A pattern added after the test task was configured would be ignored
+        extension.excludedTests.finalizeValueOnRead()
         project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
             val worker = project.findProperty(WORKER_PROPERTY)
-            if (worker == project.path) project.afterEvaluate { configureWorker(project) }
+            if (worker == project.path) project.afterEvaluate { configureWorker(project, extension) }
             // Runs of different modules build shared dependencies in the same directories
             val slot = project.gradle.sharedServices.registerIfAbsent("kotlinMutationRun", MutationRunSlot::class.java) {
                 it.maxParallelUsages.set(1)
@@ -38,12 +41,12 @@ class MutationPlugin : Plugin<Project> {
                 task.usesService(slot)
                 // Build scripts can refer to this task, so worker builds need it too
                 task.enabled = worker == null
-                task.doLast { runMutations(project) }
+                task.doLast { runMutations(project, extension) }
             }
         }
     }
 
-    private fun runMutations(project: Project) {
+    private fun runMutations(project: Project, extension: MutationExtension) {
         val version = project.getKotlinPluginVersion()
         project.logger.lifecycle("Kotlin $version: using ${compilerResource(version)}")
         val available = mutationTargets(project)
@@ -88,7 +91,7 @@ class MutationPlugin : Plugin<Project> {
             failed = failed || result.failed
             target to report
         }
-        MutationReport.write(output, project.projectDir, reportTargets)
+        MutationReport.write(output, project.projectDir, reportTargets, extension.excludedTests.get().sorted())
         project.logger.lifecycle("Mutation report: ${output.resolve("report.html").toURI()}")
         if (failed) {
             throw GradleException("Mutation testing failed. See $output/report.json")

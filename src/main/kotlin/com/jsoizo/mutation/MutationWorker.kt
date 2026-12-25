@@ -18,7 +18,7 @@ import kotlin.io.path.writeText
 
 internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
 
-internal fun configureWorker(project: Project) {
+internal fun configureWorker(project: Project, extension: MutationExtension) {
     val compilerJar = compilerResource(project.getKotlinPluginVersion())
     val mutationTarget = mutationTargets(project).single { it.name == project.property(TARGET_PROPERTY) }
     val target = mutationTarget.name
@@ -57,6 +57,7 @@ internal fun configureWorker(project: Project) {
         task.reports.junitXml.required.set(true)
         task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
         task.ignoreFailures = false
+        extension.excludedTests.get().forEach { task.filter.excludeTestsMatching(it) }
         val failureRecorder = TestRunFailureRecorder(testRunFailureFile(work, target))
         task.addTestListener(failureRecorder)
         val environment = mapOf(
