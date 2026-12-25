@@ -72,6 +72,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "kover" to verdicts,
+                "excluded-tests" to listOf("NO_COVERAGE", "SURVIVED", "NO_COVERAGE"),
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
@@ -122,6 +123,10 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             val targets = report["targets"] as Map<*, *>
             requireOutcome(report["schemaVersion"] == 1 && targets.keys == setOf("jvm")) {
                 "Unexpected report schema or targets in $reportFile."
+            }
+            val excludedTests = if (scenario == "excluded-tests") listOf("integration.LimitsTest.checksBoundary") else null
+            requireOutcome(report["excludedTests"] == excludedTests) {
+                "$scenario expected the excluded tests $excludedTests, got ${report["excludedTests"]}."
             }
             val jvm = targets["jvm"] as Map<*, *>
             val baseline = (jvm["baseline"] as Map<*, *>?).orEmpty()
