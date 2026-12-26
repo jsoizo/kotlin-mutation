@@ -124,7 +124,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 when (scenario) {
                     "timeout" -> listOf("-Pmutation.timeoutSeconds=40")
                     "fail-fast-overridden" -> listOf("-Pmutation.failFast=false")
-                    "worker-settings" -> listOf("--info", "-Dorg.gradle.daemon=false")
+                    "worker-settings" -> listOf("--info", "-Dorg.gradle.daemon=false", "-x", "shared:jvmTest")
                     else -> emptyList()
                 } + listOfNotNull(postTestRun?.let { "-Pintegration.postTestRun=$it" })
             val exitCode = runFixture(log, options)

@@ -56,10 +56,8 @@ class MutationPlugin : Plugin<Project> {
         val daemon = with(project.providers) { systemProperty("org.gradle.daemon").orElse(gradleProperty("org.gradle.daemon")) }.orNull
         val invocation = GradleInvocation(
             gradleHome = checkNotNull(project.gradle.gradleHomeDir),
-            rootDir = project.rootDir,
+            project = project,
             output = output,
-            workerPath = project.path,
-            start = project.gradle.startParameter,
             daemonEnabled = daemon == null || daemon.toBoolean(),
         )
         val results = options.targets.fold(emptyMap<String, TargetResult>()) { finished, mutationTarget ->

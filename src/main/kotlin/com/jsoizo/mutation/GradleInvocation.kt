@@ -1,6 +1,7 @@
 package com.jsoizo.mutation
 
-import org.gradle.StartParameter
+import org.gradle.api.Project
+import org.gradle.util.internal.NameMatcher
 import java.io.File
 
 internal const val WORKER_PROPERTY = "mutation.worker"
@@ -9,14 +10,24 @@ internal const val FAIL_FAST_PROPERTY = "mutation.failFast"
 
 internal class GradleInvocation(
     private val gradleHome: File,
-    private val rootDir: File,
+    project: Project,
     output: File,
-    private val workerPath: String,
-    start: StartParameter,
     private val daemonEnabled: Boolean,
 ) {
+    private val rootDir = project.rootDir
+    private val workerPath = project.path
+    private val start = project.gradle.startParameter
     private val userHome = start.gradleUserHomeDir
-    private val excludedTasks = start.excludedTaskNames
+    private val invokingProject by lazy {
+        project.rootProject.allprojects.firstOrNull { it.projectDir == start.currentDir } ?: project.rootProject
+    }
+    private val excludedTasks = start.excludedTaskNames.map { task ->
+        when {
+            ':' !in task -> task
+            task.startsWith(':') -> project.rootProject.resolveTaskPath(task)
+            else -> invokingProject.resolveTaskPath(task)
+        }
+    }
     private val arguments = buildList {
         addAll(listOf("--project-cache-dir", output.resolve("cache").absolutePath))
         addAll(listOf("--no-build-cache", "--no-configuration-cache", "-Pkotlin.incremental=false"))
@@ -47,6 +58,19 @@ internal class GradleInvocation(
             )
         }
     }
+}
+
+private fun Project.resolveTaskPath(path: String): String {
+    val matcher = NameMatcher()
+    val parts = path.removePrefix(":").split(':')
+    var owner = this
+    for (name in parts.dropLast(1)) {
+        val children = owner.childProjects
+        val candidates = if (owner == rootProject) children.keys + gradle.includedBuilds.map { it.name } else children.keys
+        owner = children[matcher.find(name, candidates)] ?: return absoluteProjectPath(path)
+    }
+    val task = matcher.find(parts.last(), owner.tasks.names) ?: parts.last()
+    return owner.absoluteProjectPath(task)
 }
 
 internal sealed interface GradleCommand {
