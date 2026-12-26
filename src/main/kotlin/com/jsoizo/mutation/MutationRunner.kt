@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -17,6 +18,7 @@ import kotlin.time.DurationUnit
 
 private const val BASELINE_ID = 0
 private const val BASELINE_TIMEOUT_SECONDS = 180
+private val RUN_LOG_NAME = Regex("""(?:build|\d+|$BASELINE_ID-worker-\d+)\.log""")
 
 internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
 
@@ -42,7 +44,6 @@ internal class MutationRunner(
 
     fun run(): TargetResult {
         Files.deleteIfExists(manifestFile)
-        logDirectory.deleteRecursively()
         val log = logDirectory.resolve("build.log")
         prepare(log)?.let { cause ->
             return TargetResult.ManifestUnavailable(
@@ -101,12 +102,23 @@ internal class MutationRunner(
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
     private fun prepare(log: File): String? = try {
+        clearRunLogs()
         when (val run = runGradle(workers.first().command, listOf(buildTaskPath), log, BASELINE_ID, null)) {
             is GradleRun.Completed -> if (run.exitCode == 0) null else "Gradle exited with ${run.exitCode}"
             is GradleRun.TimedOut -> timeoutReason(run.seconds)
         }
     } catch (error: IOException) {
         error.reportMessage()
+    }
+
+    private fun clearRunLogs() {
+        val directory = Files.createDirectories(logDirectory.toPath())
+        if (Files.isSymbolicLink(directory)) throw IOException("Refusing to clear logs through a symbolic link: $directory")
+        Files.newDirectoryStream(directory) { RUN_LOG_NAME.matches(it.fileName.toString()) }.use { logs ->
+            for (log in logs) {
+                if (!Files.isDirectory(log, NOFOLLOW_LINKS)) Files.deleteIfExists(log)
+            }
+        }
     }
 
     private fun <T> inParallel(workers: List<TestWorker>, block: (index: Int, worker: TestWorker) -> T): List<T> {
