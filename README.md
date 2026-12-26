@@ -50,7 +50,7 @@ The plugin is not published to a remote repository; build and install it to `mav
 | 2.4 | 2.4.10 (Gradle 9.9.4), 2.4.21 (Gradle 9.9.4) |
 | 2.5 | 2.5.0 (Gradle 9.9.4) |
 
-CI runs every pair on the JVM. A manual `workflow_dispatch` run also tests 2.3.21, 2.4.21, and 2.5.0 on macOS Arm64. Other patch releases in these lines use the same compiler plugin but are not tested.
+CI runs every pair on the JVM. Releases and manual `workflow_dispatch` runs also test 2.3.21, 2.4.21, and 2.5.0 on macOS Arm64. Other patch releases in these lines use the same compiler plugin but are not tested.
 
 1. In this repository, run `./gradlew :publishToMavenLocal :compiler:publishToMavenLocal`.
 2. Add `mavenLocal()` to the plugin repositories in your project's `settings.gradle.kts`:
@@ -190,7 +190,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ## Publishing a release
 
-Set the release number in `gradle/libs.versions.toml` and publish a GitHub release with that exact tag, for example `0.1.0`. The [release workflow](.github/workflows/release.yml) verifies both local publications, publishes the signed compiler artifacts to Maven Central, then publishes the Gradle plugin after the compiler artifacts resolve from Maven Central.
+Set the release number in `gradle/libs.versions.toml` and publish a GitHub release with that exact tag, for example `0.1.0`. The [release workflow](.github/workflows/release.yml) runs CI, including the macOS Arm64 jobs, verifies both local publications, publishes the signed compiler artifacts to Maven Central, then publishes the Gradle plugin after the compiler artifacts resolve from Maven Central.
 
 Configure the following GitHub Actions environment secrets:
 
