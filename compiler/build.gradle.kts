@@ -43,7 +43,8 @@ publishing.repositories.maven {
 }
 
 mavenPublishing {
-    publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.PUBLISHED)
+    // The release workflow waits for Maven Central in a job that can be rerun. Uploading the same version again fails.
+    publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.VALIDATED)
     val hasSigningKey = project.hasProperty("signing.keyId") || project.hasProperty("signingInMemoryKey")
     if (!version.toString().endsWith("-SNAPSHOT") && hasSigningKey) {
         signAllPublications()
