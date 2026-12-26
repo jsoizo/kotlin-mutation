@@ -4,7 +4,22 @@ import kotlinx.serialization.Serializable
 
 /** The list of mutations that the compiler plugin writes for the Gradle plugin. */
 @Serializable
-data class MutationManifest(val mutations: Map<Int, Mutation>, val skippedSources: List<String>)
+data class MutationManifest(val mutations: List<ManifestEntry>, val skippedSources: List<String>) {
+    init {
+        val ids = mutableSetOf<Int>()
+        for ((id, mutation) in mutations) {
+            require(ids.add(id)) { "duplicate mutant id: $id" }
+            require(id > 0) { "non-positive mutant id: $id" }
+            require(mutation.line > 0 && mutation.column > 0 && mutation.endLine > 0 && mutation.endColumn > 0) {
+                "mutant $id has a non-positive source position"
+            }
+            require(mutation.file.isNotEmpty() && mutation.original.isNotEmpty()) { "mutant $id has an empty field" }
+        }
+    }
+}
+
+@Serializable
+data class ManifestEntry(val id: Int, val mutation: Mutation)
 
 @Serializable
 data class Mutation(

@@ -12,7 +12,6 @@ import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -95,8 +94,9 @@ internal fun compile(
     assertEquals(ExitCode.OK, exitCode, log.toString())
     val content = Json.parseToJsonElement(manifest.readText()).jsonObject
     return CompiledProgram(
-        manifest = content.getValue("mutations").jsonObject.map { (id, mutation) ->
-            JsonObject(mapOf("id" to JsonPrimitive(id.toInt())) + mutation.jsonObject)
+        manifest = content.getValue("mutations").jsonArray.map { entry ->
+            val fields = entry.jsonObject
+            JsonObject(mapOf("id" to fields.getValue("id")) + fields.getValue("mutation").jsonObject)
         },
         skippedSources = content.getValue("skippedSources").jsonArray.map { it.jsonPrimitive.content },
         classes = classes,

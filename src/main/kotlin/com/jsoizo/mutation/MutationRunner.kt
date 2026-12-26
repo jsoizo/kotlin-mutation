@@ -42,7 +42,7 @@ internal class MutationRunner(
     }
 
     private fun runMutants(manifest: MutationManifest): TargetResult.ManifestLoaded {
-        val mutations = manifest.mutations.toSortedMap()
+        val mutations = manifest.mutations.associateTo(sortedMapOf()) { it.id to it.mutation }
         val baselineTimeout = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
         fun runBaseline(logName: String): BaselineResult {
             val run = runTests(NO_MUTANT, logName, TimeLimit(baselineTimeout, baselineTimeout), failFast = false)

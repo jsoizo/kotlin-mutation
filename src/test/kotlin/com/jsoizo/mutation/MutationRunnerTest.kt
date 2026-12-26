@@ -427,13 +427,16 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun rejectsAnEmptyManifestBeforeRunningTests() {
-        val report = runTarget(build = "emptyManifest").toReport()
+    fun rejectsInvalidManifestsBeforeRunningTests() {
+        val cases = listOf("emptyManifest", "duplicateId", "zeroId", "badPosition", "emptyFile", "emptyOriginal")
+        for (build in cases) {
+            val report = runTarget(build = build).toReport()
 
-        assertNull(report.baseline)
-        assertEquals("The mutation manifest file is invalid.", report.manifestError?.summary)
-        assertTrue(report.mutants.isEmpty())
-        assertEquals(listOf("build"), invocations())
+            assertNull(report.baseline, build)
+            assertEquals("The mutation manifest file is invalid.", report.manifestError?.summary, build)
+            assertTrue(report.mutants.isEmpty(), build)
+        }
+        assertEquals(List(cases.size) { "build" }, invocations())
     }
 
     @Test
@@ -543,19 +546,24 @@ internal object RunnerTestProcess {
         val manifest = directory.resolve("mutation/jvm.json")
         manifest.parentFile.mkdirs()
         val records = """
-            {"skippedSources":["../shared/Linked.kt"],"mutations":{
-                "3":{"file":"Logic.kt","line":3,"column":5,"endLine":3,"endColumn":10,
-                 "mutatorName":"EqualityOperator","original":"c < d","replacement":"c <= d"},
-                "1":{"file":"Logic.kt","line":1,"column":5,"endLine":1,"endColumn":10,
-                 "mutatorName":"EqualityOperator","original":"a < b","replacement":"a <= b"},
-                "2":{"file":"Logic.kt","line":1,"column":5,"endLine":2,"endColumn":4,
-                 "mutatorName":"ConditionalExpression","original":"a < b\n+ c","replacement":"false"}
-            }}
+            {"skippedSources":["../shared/Linked.kt"],"mutations":[
+                {"id":3,"mutation":{"file":"Logic.kt","line":3,"column":5,"endLine":3,"endColumn":10,
+                 "mutatorName":"EqualityOperator","original":"c < d","replacement":"c <= d"}},
+                {"id":1,"mutation":{"file":"Logic.kt","line":1,"column":5,"endLine":1,"endColumn":10,
+                 "mutatorName":"EqualityOperator","original":"a < b","replacement":"a <= b"}},
+                {"id":2,"mutation":{"file":"Logic.kt","line":1,"column":5,"endLine":2,"endColumn":4,
+                 "mutatorName":"ConditionalExpression","original":"a < b\n+ c","replacement":"false"}}
+            ]}
         """.trimIndent()
         manifest.writeText(
             when {
                 behavior == "emptyManifest" -> " \n"
-                behavior == "noSites" -> """{"mutations":{},"skippedSources":[]}"""
+                behavior == "noSites" -> """{"mutations":[],"skippedSources":[]}"""
+                behavior == "duplicateId" -> records.replaceFirst("\"id\":3", "\"id\":1")
+                behavior == "zeroId" -> records.replaceFirst("\"id\":3", "\"id\":0")
+                behavior == "badPosition" -> records.replaceFirst("\"endColumn\":10", "\"endColumn\":-1")
+                behavior == "emptyFile" -> records.replaceFirst("Logic.kt", "")
+                behavior == "emptyOriginal" -> records.replaceFirst("c < d", "")
                 behavior.startsWith("missing:") ->
                     records.replaceFirst(Regex(""",\s*"${behavior.substringAfter(':')}":(\d+|"[^"]*")"""), "")
                 else -> records

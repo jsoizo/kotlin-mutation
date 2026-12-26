@@ -1,7 +1,6 @@
 package com.jsoizo.mutation
 
 import com.jsoizo.mutation.contract.MutationManifest
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
@@ -19,6 +18,6 @@ internal fun readManifest(file: File): ManifestFile = try {
     ManifestFile.Invalid("The mutation manifest file is missing.", error.reportMessage())
 } catch (error: IOException) {
     ManifestFile.Invalid("The mutation manifest file could not be read.", error.reportMessage())
-} catch (error: SerializationException) {
+} catch (error: IllegalArgumentException) {
     ManifestFile.Invalid("The mutation manifest file is invalid.", error.reportMessage())
 }

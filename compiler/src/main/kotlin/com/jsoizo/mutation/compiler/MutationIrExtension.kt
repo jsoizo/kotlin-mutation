@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.ManifestEntry
 import com.jsoizo.mutation.contract.Mutation
 import com.jsoizo.mutation.contract.MutationManifest
 import java.io.File
@@ -78,7 +79,7 @@ internal class MutationIrExtension(
         }
 
         manifest.parentFile.mkdirs()
-        val mutations = ids.entries.associate { (mutation, id) -> id to mutation }
+        val mutations = ids.map { (mutation, id) -> ManifestEntry(id, mutation) }
         manifest.writeText(Json.encodeToString(MutationManifest(mutations, skippedSources.toList())) + "\n")
     }
 }
