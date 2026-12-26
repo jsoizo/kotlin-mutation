@@ -46,4 +46,4 @@ private fun checkSkipped(example: Example, directory: File) {
 
 private const val BASELINE = 0
 
-class RequiredCodeRegistrar : TestOperatorsRegistrar(mutationOperators, skipsRequiredCode = false)
+class RequiredCodeRegistrar : TestOperatorsRegistrar(skipsRequiredCode = false)

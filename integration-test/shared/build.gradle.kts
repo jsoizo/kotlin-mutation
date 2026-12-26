@@ -17,11 +17,18 @@ if (scenario == "excluded-tests") mutation { excludedTests.add("integration.Limi
 if (scenario == "excluded-operators") mutation { excludedOperators.set(MutationOperator.entries) }
 if (scenario.startsWith("fail-fast")) mutation { failFast = true }
 
+val generateSource = tasks.register("generateSource") {
+    val directory = layout.buildDirectory.dir("generated/fixture")
+    outputs.dir(directory)
+    doLast { directory.get().file("Generated.kt").asFile.writeText("fun isGenerated(value: Int): Boolean = value < 20\n") }
+}
+
 kotlin {
     jvm()
     if (scenario == "cross-target") macosArm64()
 
     sourceSets {
+        commonMain { kotlin.srcDir(generateSource) }
         if (scenario == "serialization") {
             jvmMain {
                 kotlin.srcDir("src/serialization/kotlin")

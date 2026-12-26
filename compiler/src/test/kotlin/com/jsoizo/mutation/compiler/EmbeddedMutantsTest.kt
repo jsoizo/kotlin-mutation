@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,7 +62,7 @@ class EmbeddedMutantsTest {
     }
 }
 
-private val swapOperands = testOperator("swap-operands", "b() < a()") { call, current ->
+private val swapOperands = testOperator("b() < a()") { call, current ->
     val operands = moveArgumentsToTemporaries(call)
     val swapped = ir.irCall(call.symbol).apply {
         operands.reversed().forEachIndexed { index, operand -> arguments[index] = operand?.let(ir::irGet) }
@@ -69,17 +70,16 @@ private val swapOperands = testOperator("swap-operands", "b() < a()") { call, cu
     ir.irIfThenElse(current.type, select(), swapped, current)
 }
 
-private val alwaysFalse = testOperator("always-false", "false") { _, current ->
+private val alwaysFalse = testOperator("false") { _, current ->
     ir.irIfThenElse(current.type, select(), ir.irFalse(), current)
 }
 
 private fun testOperator(
-    id: String,
     replacement: String,
     embed: MutationBuilder.(call: IrCall, current: IrExpression) -> IrExpression,
-) = MutationOperator(id, enabledByDefault = true) { expression ->
+) = MutantFinder(enabledByDefault = true) { expression ->
     if (expression is IrCall && expression.origin == IrStatementOrigin.LT) {
-        listOf(Mutant("Test", checkNotNull(rangeOf(expression)), replacement) { current -> embed(expression, current) })
+        listOf(Mutant(MutatorName.EqualityOperator, checkNotNull(rangeOf(expression)), replacement) { current -> embed(expression, current) })
     } else {
         emptyList()
     }

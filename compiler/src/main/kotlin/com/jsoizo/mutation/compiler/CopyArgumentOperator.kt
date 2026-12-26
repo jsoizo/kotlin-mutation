@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
@@ -7,8 +8,7 @@ import org.jetbrains.kotlin.ir.types.isNothing
 import org.jetbrains.kotlin.ir.util.functions
 import org.jetbrains.kotlin.renderer.render
 
-internal val copyArgumentOperator = MutationOperator(
-    id = "copy-argument",
+internal val copyArgumentOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression -> (expression as? IrCall)?.let(::copyArgumentMutants).orEmpty() },
 )
@@ -31,7 +31,7 @@ private fun MutationContext.copyArgumentMutants(call: IrCall): List<Mutant> {
         }
         val written = if (omitted === arguments.first()) kept.joinToString(",").trimStart() else kept.joinToString(",")
         val replacement = textOf(range.copy(end = list.start)) + written + ")"
-        Mutant("CopyArgument", range, replacement) { current -> callInstead(call, call.symbol, current, omitted.index) }
+        Mutant(MutatorName.CopyArgument, range, replacement) { current -> callInstead(call, call.symbol, current, omitted.index) }
     }
 }
 

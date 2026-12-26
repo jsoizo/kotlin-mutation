@@ -2,6 +2,8 @@
 
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.COMPILER_PLUGIN_ID
+import com.jsoizo.mutation.contract.CompilerOption
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
@@ -10,6 +12,7 @@ import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -78,19 +81,23 @@ internal fun compile(
         "-Xmulti-platform", "-Xfragments=common,jvm", "-Xfragment-refines=jvm:common",
         "-Xfragment-sources=" + sources.joinToString(",") { (fragment, file) -> "$fragment:${file.path}" },
         "-Xverify-ir=error", "-Xplugin=${plugin.path}",
-        "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.path}",
-        "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${sourceRoot.path}",
-        "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${runtime.path}",
-        *operators.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:operator=$it") }.toTypedArray(),
-        *excludedOperators.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:excludedOperator=$it") }.toTypedArray(),
-        *excludedCalls.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:excludedCall=$it") }.toTypedArray(),
+        *listOf(
+            CompilerOption.MANIFEST.arguments(manifest.path),
+            CompilerOption.SOURCE_ROOT.arguments(sourceRoot.path),
+            CompilerOption.BUILD_ROOT.arguments(runtime.path),
+            operators.flatMap(CompilerOption.OPERATOR::arguments),
+            excludedOperators.flatMap(CompilerOption.EXCLUDED_OPERATOR::arguments),
+            excludedCalls.flatMap(CompilerOption.EXCLUDED_CALL::arguments),
+        ).flatten().toTypedArray(),
         "-d", classes.path,
         *sources.map { (_, file) -> file.path }.toTypedArray(),
     )
     assertEquals(ExitCode.OK, exitCode, log.toString())
     val content = Json.parseToJsonElement(manifest.readText()).jsonObject
     return CompiledProgram(
-        manifest = content.getValue("mutations").jsonArray.map { it.jsonObject },
+        manifest = content.getValue("mutations").jsonObject.map { (id, mutation) ->
+            JsonObject(mapOf("id" to JsonPrimitive(id.toInt())) + mutation.jsonObject)
+        },
         skippedSources = content.getValue("skippedSources").jsonArray.map { it.jsonPrimitive.content },
         classes = classes,
     )
@@ -141,19 +148,20 @@ internal fun testPlugin(directory: File, registrar: KClass<out TestOperatorsRegi
         }
     }
 
+/** Uses [finders] instead of the finders of the selected operators. */
 abstract class TestOperatorsRegistrar internal constructor(
-    private val operators: List<MutationOperator>,
+    private val finders: List<MutantFinder>? = null,
     private val skipsRequiredCode: Boolean = true,
 ) : CompilerPluginRegistrar() {
-    override val pluginId = MutationCompilerPluginRegistrar().pluginId
+    override val pluginId = COMPILER_PLUGIN_ID
     override val supportsK2 = true
 
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         val extension = MutationIrExtension(
             configuration.getNotNull(manifestPath),
             configuration.getNotNull(sourceRootPath),
-            configuration.get(toolsRootPath),
-            configuration.get(operatorIds)?.let { ids -> operators.filter { it.id in ids } } ?: operators,
+            configuration.getNotNull(buildRootPath),
+            finders ?: configuration.getNotNull(selectedOperators).map { it.finder },
             skipsRequiredCode,
         )
         IrGenerationExtension.registerExtension(extension)

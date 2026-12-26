@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import com.jsoizo.mutation.contract.MutatorName
 import kotlinx.html.FlowOrPhrasingContent
 import kotlinx.html.body
 import kotlinx.html.code
@@ -111,7 +112,7 @@ internal object MutationReport {
                                                 +(sources.getValue(file).getOrNull(line - 1)?.trim { Character.isWhitespace(it) }
                                                     ?: "Source unavailable")
                                             }
-                                            small { +mutation.mutatorName }
+                                            small { +mutation.mutatorName.name }
                                             code { +"${mutants.values.first().original} → ${mutation.replacement}" }
                                         }
                                         targets.forEach { (name, target) ->
@@ -178,7 +179,7 @@ internal object MutationReport {
         val column: Int,
         val endLine: Int,
         val endColumn: Int,
-        val mutatorName: String,
+        val mutatorName: MutatorName,
         val replacement: String,
     )
 }

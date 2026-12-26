@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import com.jsoizo.mutation.contract.MutationManifest
 import kotlinx.serialization.json.Json
 import org.xml.sax.SAXException
 import java.io.File
@@ -51,27 +52,24 @@ internal class MutationRunner(
     }
 
     private fun runMutants(manifest: MutationManifest): TargetResult.ManifestLoaded {
-        val sites = manifest.mutations.sortedBy { it.id }
+        val mutations = manifest.mutations.toSortedMap()
         val baselineTimeout = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
         val (baselineRun, baselineDuration) = measureTimedValue {
             runTests(activeId = 0, TimeLimit(baselineTimeout, baselineTimeout), failFast = false)
         }
         val mutantTimeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
         val mutantLimit = TimeLimit(maxOf(baselineTimeout, mutantTimeout), mutantTimeout)
-        val ids = buildSet(sites.size) {
-            sites.forEach { add(it.id) }
-        }
-        val baseline = evaluateBaseline(baselineRun, ids, sitesUnchanged(manifest))
-        val outcomes = sites.map { site ->
+        val baseline = evaluateBaseline(baselineRun, mutations.keys, sitesUnchanged(manifest))
+        val outcomes = mutations.map { (id, mutation) ->
             val verdict = when {
                 baseline !is BaselineResult.Passed -> MutationVerdict.Error("baseline did not pass")
-                site.id !in baseline.hits -> MutationVerdict.NoCoverage
+                id !in baseline.hits -> MutationVerdict.NoCoverage
                 else -> {
-                    val run = runTests(site.id, mutantLimit, failFast)
-                    evaluateMutant(run, baseline, site.id, sitesUnchanged(manifest), failFast)
+                    val run = runTests(id, mutantLimit, failFast)
+                    evaluateMutant(run, baseline, id, sitesUnchanged(manifest), failFast)
                 }
             }
-            MutantResult(site, verdict)
+            MutantResult(id, mutation, verdict)
         }
         return TargetResult.ManifestLoaded(baseline, outcomes, manifest.skippedSources)
     }

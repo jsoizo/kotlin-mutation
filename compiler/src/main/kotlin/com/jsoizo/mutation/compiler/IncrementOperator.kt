@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrContainerExpression
@@ -25,15 +26,14 @@ private val assignmentChanges = listOf(
     ArithmeticChange(IrStatementOrigin.PERCEQ, "%=", "rem", "*=", "times"),
 )
 
-internal val incrementOperator = MutationOperator(
-    id = "increment",
+internal val incrementOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression -> listOfNotNull((expression as? IrCall)?.let(::incrementMutant)) },
 )
 
 private fun MutationContext.incrementMutant(call: IrCall): Mutant? {
     fun mutant(
-        mutatorName: String,
+        mutatorName: MutatorName,
         changes: List<ArithmeticChange>,
         searchedRange: (whole: SourceRange) -> SourceRange,
     ): Mutant? {
@@ -50,9 +50,9 @@ private fun MutationContext.incrementMutant(call: IrCall): Mutant? {
             callInstead(call, changedFunction, current)
         }
     }
-    return mutant("UpdateOperator", prefixChanges) { it.copy(end = it.start + 2) }
-        ?: mutant("UpdateOperator", postfixChanges) { it.copy(start = it.end - 2) }
-        ?: mutant("AssignmentOperator", assignmentChanges) { betweenOperands(call) }
+    return mutant(MutatorName.UpdateOperator, prefixChanges) { it.copy(end = it.start + 2) }
+        ?: mutant(MutatorName.UpdateOperator, postfixChanges) { it.copy(start = it.end - 2) }
+        ?: mutant(MutatorName.AssignmentOperator, assignmentChanges) { betweenOperands(call) }
 }
 
 /** Returns [call] and the elements around it that store its result and have the same origin. */

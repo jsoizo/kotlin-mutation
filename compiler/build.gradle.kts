@@ -15,11 +15,13 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 val bundled = configurations.create("bundled") {
     isTransitive = false
     isCanBeConsumed = false
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
 }
 configurations.compileOnly { extendsFrom(bundled) }
 configurations.testImplementation { extendsFrom(bundled) }
 
 dependencies {
+    bundled(project(":contract"))
     bundled(libs.kotlinx.serialization.core)
     bundled(libs.kotlinx.serialization.json)
     compileOnly(libs.kotlin.compiler)

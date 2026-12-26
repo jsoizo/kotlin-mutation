@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
@@ -28,8 +29,7 @@ private val binaryChanges = listOf(
     ArithmeticChange(IrStatementOrigin.PERC, "%", "rem", "*", "times"),
 )
 
-internal val arithmeticOperator = MutationOperator(
-    id = "arithmetic",
+internal val arithmeticOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression ->
         listOfNotNull((expression as? IrCall)?.let { binaryMutant(it) ?: unaryMinusMutant(it) })
@@ -41,7 +41,7 @@ private fun MutationContext.binaryMutant(call: IrCall): Mutant? {
     val changedFunction = counterpartOf(call, change.changedFunction) ?: return null
     val range = rangeOf(call) ?: return null
     val replacement = replaceToken(range, betweenOperands(call), change.token, change.changedToken) ?: return null
-    return Mutant("ArithmeticOperator", range, replacement) { current -> callInstead(call, changedFunction, current) }
+    return Mutant(MutatorName.ArithmeticOperator, range, replacement) { current -> callInstead(call, changedFunction, current) }
 }
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
@@ -59,7 +59,7 @@ private fun MutationContext.unaryMinusMutant(call: IrCall): Mutant? {
 
     val range = rangeOf(call) ?: return null
     val replacement = replaceToken(range, SourceRange(range.start, range.start + 1), "-", "") ?: return null
-    return Mutant("ArithmeticOperator", range, replacement.trimStart()) { current ->
+    return Mutant(MutatorName.ArithmeticOperator, range, replacement.trimStart()) { current ->
         if (widening != null) callInstead(call, widening, current) else useInstead(call, index, current)
     }
 }

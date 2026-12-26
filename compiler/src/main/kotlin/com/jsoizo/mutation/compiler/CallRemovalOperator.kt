@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.builders.IrBuilder
@@ -51,8 +52,7 @@ private val assignmentFunctions = mapOf(
     IrStatementOrigin.PERCEQ to "remAssign",
 )
 
-internal val callRemovalOperator = MutationOperator(
-    id = "call-removal",
+internal val callRemovalOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression -> listOfNotNull(callRemovalMutant(expression)) },
 )
@@ -66,7 +66,7 @@ private fun MutationContext.callRemovalMutant(expression: IrExpression): Mutant?
     if (expression.type.isValueClass() || canLeaveFunctionWithoutResult(call) || isExcluded(call.symbol.owner)) return null
     val range = rangeOf(call) ?: return null
 
-    return Mutant("CallRemoval", range, "Unit") { current ->
+    return Mutant(MutatorName.CallRemoval, range, "Unit") { current ->
         ir.irIfThenElse(expression.type, select(), ir.unusedValue(expression.type), current)
     }
 }

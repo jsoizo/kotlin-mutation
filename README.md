@@ -179,6 +179,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 - Mutates arithmetic only if a matching operator has the same parameters and the same result type. For example, `string + x`, `map + pair`, and `duration / duration` have none. Removes a unary `-` only if the operand has the type of the result, except for `Byte` and `Short`.
 - Mutates only `Int`, `Long`, `Short`, `Byte`, `Char`, and unsigned ranges written with an operator. Skips `Double` and other `Comparable` ranges, where `..` and `..<` have different types, user-defined range operators, and calls such as `a.rangeTo(b)` and `a.until(b)`.
 - Skips a `break` or `continue` when later code needs what the swapped jump leaves out: the initialization of a variable, a check that a smart cast depends on, or a `return` from a function that needs a result.
+- Skips Kotlin sources in the build directory, such as generated code.
 - Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
 - Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.

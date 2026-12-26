@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import com.jsoizo.mutation.contract.MutatorName
 import kotlinx.serialization.Serializable
 
 internal enum class ReportStatus {
@@ -42,7 +43,7 @@ internal data class ReportMutant(
     val column: Int,
     val endLine: Int,
     val endColumn: Int,
-    val mutatorName: String,
+    val mutatorName: MutatorName,
     val original: String,
     val replacement: String,
     val status: ReportStatus,
@@ -56,11 +57,11 @@ internal fun TargetResult.toReport(): ReportTarget = when (this) {
         ReportTarget(mutants = emptyList(), manifestError = ReportManifestError(summary, cause, log))
     is TargetResult.ManifestLoaded -> ReportTarget(
         baseline.toReport(),
-        mutants.map { (site, verdict) ->
+        mutants.map { (id, mutation, verdict) ->
             val outcome = verdict.toReport()
             ReportMutant(
-                site.id, site.file, site.line, site.column, site.endLine, site.endColumn,
-                site.mutatorName, site.original, site.replacement, outcome.status, outcome.reason, outcome.log,
+                id, mutation.file, mutation.line, mutation.column, mutation.endLine, mutation.endColumn,
+                mutation.mutatorName, mutation.original, mutation.replacement, outcome.status, outcome.reason, outcome.log,
                 outcome.failedTests,
             )
         },

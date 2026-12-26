@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import com.jsoizo.mutation.contract.MutatorName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
@@ -85,10 +86,13 @@ class MutationRunnerTest {
         assertEquals(
             listOf(
                 ReportMutant(
-                    1, "Logic.kt", 1, 5, 1, 10, "EqualityOperator", "a < b", "a <= b", ReportStatus.KILLED,
+                    1, "Logic.kt", 1, 5, 1, 10, MutatorName.EqualityOperator, "a < b", "a <= b", ReportStatus.KILLED,
                     log = mutants[0].log, failedTests = listOf("Boundary.equal"),
                 ),
-                ReportMutant(2, "Logic.kt", 1, 5, 2, 4, "BlockStatement", "a < b\n+ c", "", ReportStatus.SURVIVED, log = mutants[1].log),
+                ReportMutant(
+                    2, "Logic.kt", 1, 5, 2, 4, MutatorName.ConditionalExpression, "a < b\n+ c", "false", ReportStatus.SURVIVED,
+                    log = mutants[1].log,
+                ),
             ),
             mutants.take(2),
         )
@@ -500,19 +504,19 @@ internal object RunnerTestProcess {
         val manifest = directory.resolve("mutation/jvm.json")
         manifest.parentFile.mkdirs()
         val records = """
-            {"skippedSources":["../shared/Linked.kt"],"mutations":[
-                {"id":3,"file":"Logic.kt","line":3,"column":5,"endLine":3,"endColumn":10,
+            {"skippedSources":["../shared/Linked.kt"],"mutations":{
+                "3":{"file":"Logic.kt","line":3,"column":5,"endLine":3,"endColumn":10,
                  "mutatorName":"EqualityOperator","original":"c < d","replacement":"c <= d"},
-                {"id":1,"file":"Logic.kt","line":1,"column":5,"endLine":1,"endColumn":10,
+                "1":{"file":"Logic.kt","line":1,"column":5,"endLine":1,"endColumn":10,
                  "mutatorName":"EqualityOperator","original":"a < b","replacement":"a <= b"},
-                {"id":2,"file":"Logic.kt","line":1,"column":5,"endLine":2,"endColumn":4,
-                 "mutatorName":"BlockStatement","original":"a < b\n+ c","replacement":""}
-            ]}
+                "2":{"file":"Logic.kt","line":1,"column":5,"endLine":2,"endColumn":4,
+                 "mutatorName":"ConditionalExpression","original":"a < b\n+ c","replacement":"false"}
+            }}
         """.trimIndent()
         manifest.writeText(
             when {
                 behavior == "emptyManifest" -> " \n"
-                behavior == "noSites" -> """{"mutations":[],"skippedSources":[]}"""
+                behavior == "noSites" -> """{"mutations":{},"skippedSources":[]}"""
                 behavior.startsWith("missing:") ->
                     records.replaceFirst(Regex(""",\s*"${behavior.substringAfter(':')}":(\d+|"[^"]*")"""), "")
                 else -> records

@@ -1,5 +1,7 @@
 package com.jsoizo.mutation
 
+import com.jsoizo.mutation.contract.Mutation
+
 internal sealed interface TestExecution {
     val log: String
 
@@ -68,7 +70,4 @@ internal sealed interface TargetResult {
     }
 }
 
-internal data class MutantResult(
-    val site: MutationSite,
-    val verdict: MutationVerdict,
-)
+internal data class MutantResult(val id: Int, val mutation: Mutation, val verdict: MutationVerdict)
