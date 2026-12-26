@@ -39,6 +39,38 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun clearsStaleLogsAndKeepsOtherFiles() {
+        val logs = directory.resolve("output/jvm")
+        val archive = logs.resolve("archive").apply { mkdirs() }
+        val staleLogs = listOf(logs.resolve("99.log"), logs.resolve("0-worker-7.log"))
+        staleLogs.forEach { it.writeText("stale") }
+        val notes = logs.resolve("notes.log").apply { writeText("notes") }
+        val archivedLog = archive.resolve("99.log").apply { writeText("archive") }
+        val outside = directory.resolve("outside").apply { mkdirs() }
+        val sentinel = outside.resolve("98.log").apply { writeText("sentinel") }
+        Files.createSymbolicLink(archive.resolve("linked").toPath(), outside.toPath())
+
+        val report = runTarget().toReport()
+
+        assertEquals(ReportStatus.PASSED, report.baseline?.status)
+        staleLogs.forEach { assertFalse(it.exists(), it.path) }
+        assertEquals("sentinel", sentinel.readText())
+        assertEquals("notes", notes.readText())
+        assertEquals("archive", archivedLog.readText())
+    }
+
+    @Test
+    fun rejectsALinkToAnotherLogDirectory() {
+        val outside = directory.resolve("outside").apply { mkdirs() }
+        val log = outside.resolve("build.log").apply { writeText("keep") }
+        val output = directory.resolve("output").apply { mkdirs() }
+        Files.createSymbolicLink(output.resolve("jvm").toPath(), outside.toPath())
+
+        assertIs<TargetResult.ManifestUnavailable>(runTarget())
+        assertEquals("keep", log.readText())
+    }
+
+    @Test
     fun carriesMutationDetailsForMutantsAtTheSamePosition() {
         val mutants = runTarget().toReport().mutants
 
