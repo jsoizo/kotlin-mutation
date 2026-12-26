@@ -1,6 +1,7 @@
 package com.jsoizo.mutation
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -33,6 +34,11 @@ internal fun runGradle(
     activeId: Int,
     limit: TimeLimit?,
 ): GradleRun {
+    val logPath = log.toPath()
+    val logDirectory = logPath.parent
+    if (Files.isSymbolicLink(logDirectory) || Files.isSymbolicLink(logPath)) {
+        throw IOException("Cannot write ${logDirectory.fileName}/${logPath.fileName} through a symbolic link")
+    }
     val hits = log.resolveSibling("hits-${UUID.randomUUID()}").toPath()
     try {
         Files.createDirectories(hits)
