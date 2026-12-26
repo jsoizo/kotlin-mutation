@@ -78,11 +78,10 @@ class MutationPlugin : Plugin<Project> {
         var failed = false
         val reportTargets = targets.associate { mutationTarget ->
             val target = mutationTarget.name
-            val build = MutationBuild(
+            val result = MutationRunner(
                 target, work, output, invocation.commandFor(mutationTarget),
-                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask),
-            )
-            val result = MutationRunner(build, timeout, failFast).run()
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout, failFast,
+            ).run()
             val report = result.toReport()
             report.skippedSources.forEach { path ->
                 project.logger.warn(
