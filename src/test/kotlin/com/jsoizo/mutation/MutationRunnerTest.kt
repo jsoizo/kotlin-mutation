@@ -39,6 +39,18 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun preservesFilesOutsideTheHitsDirectoryDuringCleanup() {
+        val sentinel = directory.resolve("sentinel/keep.txt")
+        sentinel.parentFile.mkdirs()
+        sentinel.writeText("keep")
+
+        val report = runTarget(first = "symlinkHit").toReport()
+
+        assertEquals(ReportStatus.ERROR, report.mutants.first().status)
+        assertEquals("keep", sentinel.readText())
+    }
+
+    @Test
     fun carriesMutationDetailsForMutantsAtTheSamePosition() {
         val mutants = runTarget().toReport().mutants
 
@@ -490,6 +502,9 @@ internal object RunnerTestProcess {
             else -> listOf(activeId)
         }
         hits.forEach { hitDirectory.resolve(it).createNewFile() }
+        if ("symlinkHit" in behavior) {
+            Files.createSymbolicLink(hitDirectory.resolve("link").toPath(), directory.resolve("sentinel").toPath())
+        }
         if ("startsLate" in behavior) Thread.sleep(1_000)
         if ("editSource" in behavior) {
             val manifest = directory.resolve("mutation/jvm.json")
