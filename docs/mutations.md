@@ -271,6 +271,7 @@ Switches between including and excluding the end of a range.
 | `x..<y` | `x..y` |
 | `x until y` | `x .. y` |
 | `x.rangeTo(y)` | None |
+| `x.until(y)` | None |
 
 The operator applies where both forms have the same type: ranges of `Byte`, `Short`, `Int`, `Long`, `Char`, `UByte`, `UShort`, `UInt`, and `ULong`. `Double` ranges and other `Comparable` ranges have different types for `..` and `..<`.
 

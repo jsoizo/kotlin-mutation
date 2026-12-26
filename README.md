@@ -27,14 +27,13 @@ For the exact rules of each mutation and how its status is decided, see the [mut
 
 ## Try the sample
 
-Run the sample with JDK 25; CI also tests JVM-only runs on JDK 17. The `macosArm64` target requires an Apple Silicon Mac with Xcode Command Line Tools.
+Run the sample with JDK 25. JVM-only runs also work with JDK 17. The `macosArm64` target requires an Apple Silicon Mac with Xcode Command Line Tools.
 
 ```sh
 ./gradlew testMutant
 ```
 
-- To run only the JVM target, pass `-Pmutation.targets=jvm`.
-- To test a specific Kotlin patch version, pass `-Psample.kotlinVersion=2.4.10`.
+To run only the JVM target, pass `-Pmutation.targets=jvm`.
 
 When the task finishes, open `sample/build/mutation/report.html`.
 
@@ -42,7 +41,7 @@ On macOS Arm64, change `fitsCarryOn(11)` to `fitsCarryOn(10)` in [`sample/src/ma
 
 ## Use the plugin in your project
 
-The plugin is not published to a remote repository; build and install it to `mavenLocal()` from source. It resolves the compiler plugin matching your Kotlin Gradle plugin when you run mutation tests, and rejects prerelease and unsupported Kotlin versions. Other build tools can [use the compiler plugin directly](docs/compiler-plugin.md).
+The plugin is not published to a remote repository; build and install it to `mavenLocal()` from source. It supports stable releases of the Kotlin lines below and rejects other Kotlin versions. Other build tools can [use the compiler plugin directly](docs/compiler-plugin.md).
 
 | Kotlin line | Tested Kotlin / Gradle versions |
 | --- | --- |
@@ -50,7 +49,7 @@ The plugin is not published to a remote repository; build and install it to `mav
 | 2.4 | 2.4.10 (Gradle 9.9.4), 2.4.21 (Gradle 9.9.4) |
 | 2.5 | 2.5.0 (Gradle 9.9.4) |
 
-CI runs every pair on the JVM. Releases and manual `workflow_dispatch` runs also test 2.3.21, 2.4.21, and 2.5.0 on macOS Arm64. Other patch releases in these lines use the same compiler plugin but are not tested.
+Every pair is tested on the JVM. Kotlin 2.3.21, 2.4.21, and 2.5.0 are also tested on macOS Arm64. Other patch releases in these lines are supported but not tested.
 
 1. In this repository, run `./gradlew :publishToMavenLocal :compiler:publishToMavenLocal`.
 2. Add `mavenLocal()` to the plugin repositories in your project's `settings.gradle.kts`:
@@ -74,7 +73,7 @@ CI runs every pair on the JVM. Releases and manual `workflow_dispatch` runs also
    }
    ```
 
-4. Add `mavenLocal()` to the project's dependency repositories so the mutation task can resolve the local compiler plugin. Once the compiler plugin is released, `mavenCentral()` serves this role.
+4. Add `mavenLocal()` to the project's dependency repositories so that `testMutant` can find the compiler plugin.
 5. Run `./gradlew testMutant` for a single-module project, or `./gradlew :shared:testMutant` for a `shared` subproject. Open `build/mutation/report.html` in that module, or read `build/mutation/report.json` for machine-readable output.
 
 ### Exclude slow tests
@@ -169,36 +168,10 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 ## Limitations
 
 - Supports only JVM and macOS Arm64 targets.
-- Skips expressions in `const val` initializers, annotation arguments and their defaults, and default arguments of `expect` declarations.
-- Skips changes to a check that a smart cast depends on, because they would only cause a `NullPointerException` or `ClassCastException`. For example, `x != null && x.length > 0` is not reduced to `x.length > 0`.
-- Skips the branches of an exhaustive `when` without `else`, because no other branch could match.
-- Still evaluates a condition that is replaced with `true` or `false`, and the left operand when only the right operand of `&&` or `||` is kept, including their side effects.
-- Skips a `?.` or `as?` directly followed by `?:` or another `?.`, because the change to the later operator gives the same result: `a?.b ?: c` has one mutation, `c`.
-- Does not remove calls that never return (such as `error("x")`), calls that initialize a variable (such as `run { y = 1 }` for `val y: Int`), or calls whose value is returned, including `fun close() = connection.close()`. Assignments to variables, properties, and array elements, such as `array[i] = x`, are not removed either.
-- Can remove a call that a smart cast depends on, such as `require(x != null)`. On Native, a later use of `x` can then crash the whole test process.
-- Does not flip `true` in `while (true)`, flip the branches of an exhaustive `when` without `else`, or remove the sign of a literal such as `-1`.
-- Mutates arithmetic only if a matching operator has the same parameters and the same result type. For example, `string + x`, `map + pair`, and `duration / duration` have none. Removes a unary `-` only if the operand has the type of the result, except for `Byte` and `Short`.
-- Mutates only `Int`, `Long`, `Short`, `Byte`, `Char`, and unsigned ranges written with an operator. Skips `Double` and other `Comparable` ranges, where `..` and `..<` have different types, user-defined range operators, and calls such as `a.rangeTo(b)` and `a.until(b)`.
-- Skips a `break` or `continue` when later code needs what the swapped jump leaves out: the initialization of a variable, a check that a smart cast depends on, or a `return` from a function that needs a result.
-- Skips Kotlin sources that resolve outside the module directory, including symlinks to external files. `testMutant` warns about each skipped source.
-- Runs standard Gradle test tasks as separate subprocesses on Unix hosts only.
+- Runs on Unix hosts only.
 - Supports one `testMutant` run at a time per checkout. Do not edit the module during a run. Changes that leave the mutation sites unchanged, such as edits to a test, may go undetected.
+- Creates no mutation for some code, such as `const val` initializers and checks that a smart cast depends on. The [mutation specification](docs/mutations.md) lists these cases.
 
 ## License
 
 [MIT](LICENSE)
-
-## Publishing a release
-
-Set the release number in `gradle/libs.versions.toml` and publish a GitHub release with that exact tag, for example `0.1.0`. The [release workflow](.github/workflows/release.yml) runs CI, including the macOS Arm64 jobs, verifies both local publications, publishes the signed compiler artifacts to Maven Central, then publishes the Gradle plugin after the compiler artifacts resolve from Maven Central.
-
-Configure the following GitHub Actions environment secrets:
-
-| Environment | Secrets |
-| --- | --- |
-| `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_IN_MEMORY_KEY`, `SIGNING_IN_MEMORY_KEY_PASSWORD` (for a passphrase-protected key) |
-| `gradle-plugin-portal` | `GRADLE_PUBLISH_KEY`, `GRADLE_PUBLISH_SECRET` |
-
-Run `./gradlew publishLocalPlugins` to publish the Gradle plugin and marker to `build/repo` and the compiler JARs to `build/compiler-repo`. Run `./gradlew checkSample checkGradleIntegration -Pmutation.targets=jvm` to verify consumption from those repositories.
-
-If the Plugin Portal job fails after Maven Central succeeds, rerun the failed job from the same workflow run.
