@@ -4,23 +4,19 @@ import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
-import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import java.io.File
 import java.nio.file.Path
 import java.util.zip.ZipFile
 import kotlin.io.path.writeText
 
 internal fun configureWorker(project: Project, extension: MutationExtension) {
-    val coordinates = compilerCoordinates(project.getKotlinPluginVersion())
-    val compilerPlugin = project.configurations.detachedConfiguration(project.dependencies.create(coordinates))
-    compilerPlugin.isTransitive = false
     val mutationTarget = mutationTargets(project).single { it.name == project.property(TARGET_PROPERTY) }
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
     val files = MutationFiles(work, mutationTarget.name)
     project.layout.buildDirectory.set(work)
     daemonPidFile(Path.of(project.property(HITS_PROPERTY).toString())).writeText(ProcessHandle.current().pid().toString())
 
-    project.configureMutationCompilation(mutationTarget, files, compilerPlugin, extension)
+    project.configureMutationCompilation(mutationTarget, files, compilerPlugin(project), extension)
     val testTask = project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java)
     testTask.configure { task ->
         task.configureMutationTest(files, extension.excludedTests.get())
