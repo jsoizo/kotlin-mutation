@@ -190,8 +190,15 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ## Publishing a release
 
-Set the release number in `gradle/libs.versions.toml`. Both publications use this version.
+Set the release number in `gradle/libs.versions.toml` and publish a GitHub release with that exact tag, for example `0.1.0`. The [release workflow](.github/workflows/release.yml) verifies both local publications, publishes the signed compiler artifacts to Maven Central, then publishes the Gradle plugin after the compiler artifacts resolve from Maven Central.
 
-1. Run `./gradlew publishLocalPlugins`. The Gradle plugin and its marker go to `build/repo`, and the compiler JARs go to `build/compiler-repo`. Run `./gradlew checkSample checkGradleIntegration -Pmutation.targets=jvm` to verify consumption from those repositories.
-2. Set `ORG_GRADLE_PROJECT_centralSigningKey` to the ASCII-armored signing key and `ORG_GRADLE_PROJECT_centralSigningPassword` to its passphrase. Run `./gradlew :compiler:centralBundle` and [upload the ZIP](https://central.sonatype.org/publish/publish-portal-upload/) from `compiler/build/central` to the Central Publisher Portal. Wait until all compiler coordinates for the release resolve from Maven Central.
-3. With [Plugin Portal credentials](https://docs.gradle.org/current/userguide/publishing_gradle_plugins.html) configured, run `./gradlew publishPlugins --validate-only`, then `./gradlew publishPlugins`.
+Configure the following GitHub Actions environment secrets:
+
+| Environment | Secrets |
+| --- | --- |
+| `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `SIGNING_IN_MEMORY_KEY`, `SIGNING_IN_MEMORY_KEY_PASSWORD` (for a passphrase-protected key) |
+| `gradle-plugin-portal` | `GRADLE_PUBLISH_KEY`, `GRADLE_PUBLISH_SECRET` |
+
+Run `./gradlew publishLocalPlugins` to publish the Gradle plugin and marker to `build/repo` and the compiler JARs to `build/compiler-repo`. Run `./gradlew checkSample checkGradleIntegration -Pmutation.targets=jvm` to verify consumption from those repositories.
+
+If the Plugin Portal job fails after Maven Central succeeds, rerun the failed job from the same workflow run.

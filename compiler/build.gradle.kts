@@ -1,9 +1,9 @@
+import com.vanniktech.maven.publish.DeploymentValidation
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
-    `maven-publish`
-    signing
+    alias(libs.plugins.maven.publish.base)
 }
 
 group = rootProject.group
@@ -42,11 +42,11 @@ publishing.repositories.maven {
     url = uri(rootProject.layout.buildDirectory.dir("compiler-repo"))
 }
 
-val signingKey = providers.gradleProperty("centralSigningKey")
-if (signingKey.isPresent) {
-    signing {
-        useInMemoryPgpKeys(signingKey.get(), providers.gradleProperty("centralSigningPassword").orNull)
-        sign(publishing.publications)
+mavenPublishing {
+    publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.PUBLISHED)
+    val hasSigningKey = project.hasProperty("signing.keyId") || project.hasProperty("signingInMemoryKey")
+    if (!version.toString().endsWith("-SNAPSHOT") && hasSigningKey) {
+        signAllPublications()
     }
 }
 
@@ -91,25 +91,6 @@ fun publishCompiler(line: String, jar: TaskProvider<Jar>) {
                 developerConnection.set("scm:git:ssh://git@github.com/jsoizo/kotlin-mutation.git")
             }
         }
-    }
-}
-
-val releaseVersion = version.toString()
-val mavenGroupPath = group.toString().replace('.', '/')
-tasks.register<Zip>("centralBundle") {
-    group = "publishing"
-    description = "Assemble signed compiler plugin publications for the Central Publisher Portal."
-    dependsOn("publishAllPublicationsToCompilerRepository")
-    from(rootProject.layout.buildDirectory.dir("compiler-repo")) {
-        include("$mavenGroupPath/kotlin-mutation-compiler-*/$releaseVersion/*")
-        exclude("**/*.asc.*")
-    }
-    archiveFileName.set("kotlin-mutation-compiler-$releaseVersion.zip")
-    destinationDirectory.set(layout.buildDirectory.dir("central"))
-    val hasSigningKey = signingKey.isPresent
-    doFirst {
-        check(!releaseVersion.endsWith("-SNAPSHOT")) { "Set a release version in gradle/libs.versions.toml." }
-        check(hasSigningKey) { "Set centralSigningKey to generate signed publications." }
     }
 }
 
