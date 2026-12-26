@@ -16,13 +16,12 @@ import java.io.File
 import java.nio.file.Path
 import kotlin.io.path.writeText
 
-internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
-
 internal fun configureWorker(project: Project, extension: MutationExtension) {
     val compilerJar = compilerResource(project.getKotlinPluginVersion())
     val mutationTarget = mutationTargets(project).single { it.name == project.property(TARGET_PROPERTY) }
     val target = mutationTarget.name
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
+    val files = MutationFiles(work, target)
     project.layout.buildDirectory.set(work)
     daemonPidFile(Path.of(project.property(HITS_PROPERTY).toString())).writeText(ProcessHandle.current().pid().toString())
     val tools = work.resolve("tools/$target")
@@ -41,14 +40,13 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
     val compilation = kotlin.targets.getByName(target).compilations.getByName("main")
     // commonMain would also expose the runtime to compilations of other targets
     compilation.defaultSourceSet.kotlin.srcDir(prepare.map { runtime })
-    val manifest = work.resolve("mutation/$target.json")
     val compiler = tools.resolve("compiler.jar")
     compilation.compileTaskProvider.configure { task ->
         task.dependsOn(prepare)
         task.inputs.file(compiler)
-        task.outputs.file(manifest)
+        task.outputs.file(files.manifest)
         task.compilerOptions.freeCompilerArgs.addAll(
-            "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${manifest.absolutePath}",
+            "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${files.manifest.absolutePath}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${project.projectDir.absolutePath}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
         )
@@ -60,10 +58,10 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
     }
     project.tasks.named(mutationTarget.testTask, AbstractTestTask::class.java).configure { task ->
         task.reports.junitXml.required.set(true)
-        task.reports.junitXml.outputLocation.set(work.resolve("test-results/${target}Test"))
+        task.reports.junitXml.outputLocation.set(files.testResults)
         task.ignoreFailures = false
         extension.excludedTests.get().forEach { task.filter.excludeTestsMatching(it) }
-        val failureRecorder = TestRunFailureRecorder(testRunFailureFile(work, target))
+        val failureRecorder = TestRunFailureRecorder(files.testRunFailure)
         task.addTestListener(failureRecorder)
         val environment = mapOf(
             ACTIVE_ID_ENV to project.providers.gradleProperty(ACTIVE_ID_PROPERTY).get(),

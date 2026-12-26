@@ -306,11 +306,12 @@ class MutationRunnerTest {
         val manifest = directory.resolve("mutation/jvm.json")
         manifest.parentFile.mkdirs()
         manifest.writeText("stale")
-        val report = MutationRunner(
+        val build = MutationBuild(
             "jvm", directory, directory.resolve("output"),
             GradleCommand.Cli(listOf(directory.resolve("missing-gradle").path)),
-            ":shared:buildMutationTests", ":shared:jvmTest", null, failFast = false,
-        ).run().toReport()
+            ":shared:buildMutationTests", ":shared:jvmTest",
+        )
+        val report = MutationRunner(build, null, failFast = false).run().toReport()
 
         assertNull(report.baseline)
         assertTrue("missing-gradle" in assertNotNull(report.manifestError).cause)
@@ -438,10 +439,11 @@ class MutationRunnerTest {
         val command = listOf(
             java.path, "-cp", classpath, RunnerTestProcess::class.java.name, directory.path, build, baseline, first, second,
         )
-        return MutationRunner(
+        val mutationBuild = MutationBuild(
             "jvm", directory, directory.resolve("output"),
-            GradleCommand.Cli(command), ":shared:buildMutationTests", ":shared:jvmTest", timeout, failFast,
-        ).run()
+            GradleCommand.Cli(command), ":shared:buildMutationTests", ":shared:jvmTest",
+        )
+        return MutationRunner(mutationBuild, timeout, failFast).run()
     }
 
     private fun invocations(): List<String> = directory.resolve("invocations.txt").readLines()
