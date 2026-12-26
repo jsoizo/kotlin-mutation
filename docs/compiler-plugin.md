@@ -20,4 +20,4 @@ Pass these options to the compiler, using absolute paths:
 
 `manifest` names the output file containing mutation IDs and source locations. The plugin uses `sourceRoot` to compute relative source paths and excludes the extracted runtime sources under `toolsRoot` from mutation.
 
-Run the instrumented tests with `KOTLIN_MUTATION_ID=0` and set `KOTLIN_MUTATION_HITS` to a writable directory to collect coverage. Use a positive ID from the manifest to run tests with that mutation active. See [Mutation specification](mutations.md) for the operators and result semantics.
+Set `KOTLIN_MUTATION_HITS` to an existing writable directory for every run. Without it, tests fail when they reach a mutation. Run the instrumented tests with `KOTLIN_MUTATION_ID=0` to collect coverage, or with a positive ID from the manifest to activate that mutation. See [Mutation specification](mutations.md) for the operators and result semantics.
