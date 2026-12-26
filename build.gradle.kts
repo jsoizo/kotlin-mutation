@@ -1,10 +1,10 @@
 import groovy.json.JsonSlurper
+import org.gradle.plugin.compatibility.compatibility
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
-    `java-gradle-plugin`
-    `maven-publish`
+    id("com.gradle.plugin-publish") version "2.2.1"
 }
 
 group = "com.jsoizo"
@@ -19,12 +19,21 @@ java {
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 
 gradlePlugin {
+    website = "https://github.com/jsoizo/kotlin-mutation"
+    vcsUrl = "https://github.com/jsoizo/kotlin-mutation"
     plugins {
         create("kotlinMutation") {
             id = libs.plugins.mutation.get().pluginId
             implementationClass = "com.jsoizo.mutation.MutationPlugin"
+            tags.set(listOf("kotlin", "multiplatform", "mutation-testing"))
             displayName = "Kotlin Multiplatform mutation testing"
             description = "Run mutation testing for Kotlin Multiplatform projects on JVM and macOS Arm64."
+            compatibility {
+                features {
+                    configurationCache = false
+                    isolatedProjects = false
+                }
+            }
         }
     }
 }
@@ -79,17 +88,27 @@ java.withSourcesJar()
 tasks.named<Jar>("sourcesJar") { from(project(":contract").file("src/main/kotlin")) }
 tasks.test { useJUnitPlatform() }
 
-val compilerJars = configurations.create("compilerJars") {
-    isTransitive = false
-    isCanBeConsumed = false
+tasks.processResources {
+    val metadata = mapOf(
+        "group" to project.group.toString(),
+        "version" to project.version.toString(),
+        "kotlinLines" to listOf(libs.versions.kotlin23, libs.versions.kotlin24, libs.versions.kotlin)
+            .joinToString(",") { it.get().substringBeforeLast('.') },
+    )
+    inputs.properties(metadata)
+    filesMatching("com/jsoizo/mutation/compiler.properties") { expand(metadata) }
 }
-dependencies { add(compilerJars.name, project(":compiler", "compilerPlugins")) }
-tasks.processResources { from(compilerJars) { into("com/jsoizo/mutation") } }
+
+tasks.register("publishLocalPlugins") {
+    group = "publishing"
+    description = "Publish the Gradle and compiler plugins to separate local Maven repositories."
+    dependsOn("publishAllPublicationsToSampleRepository", ":compiler:publishAllPublicationsToCompilerRepository")
+}
 
 tasks.register<Exec>("testMutant") {
     group = "verification"
-    description = "Publish the plugin to build/repo and run the KMP sample."
-    dependsOn("publishAllPublicationsToSampleRepository")
+    description = "Publish both plugins locally and run the KMP sample."
+    dependsOn("publishLocalPlugins")
     commandLine(gradle.gradleHomeDir!!.resolve("bin/gradle"), "-p", "sample", "testMutant")
     if (gradle.startParameter.isOffline) args("--offline")
     listOf("mutation.targets", "mutation.timeoutSeconds", "mutation.failFast", "sample.kotlinVersion").forEach { key ->
