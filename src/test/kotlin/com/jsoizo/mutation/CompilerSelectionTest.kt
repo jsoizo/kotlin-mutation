@@ -7,17 +7,17 @@ import kotlin.test.assertFailsWith
 
 class CompilerSelectionTest {
     @Test
-    fun selectsPackagedCompilerByMinorVersion() {
-        assertEquals("compiler-2.3.jar", compilerResource("2.3.21"))
-        assertEquals("compiler-2.4.jar", compilerResource("2.4.10"))
-        assertEquals("compiler-2.4.jar", compilerResource("2.4.21"))
-        assertEquals("compiler-2.5.jar", compilerResource("2.5.0"))
+    fun selectsPublishedCompilerByMinorVersion() {
+        assertEquals("com.jsoizo:kotlin-mutation-compiler-2.3", compilerCoordinates("2.3.21").substringBeforeLast(':'))
+        assertEquals("com.jsoizo:kotlin-mutation-compiler-2.4", compilerCoordinates("2.4.10").substringBeforeLast(':'))
+        assertEquals("com.jsoizo:kotlin-mutation-compiler-2.4", compilerCoordinates("2.4.21").substringBeforeLast(':'))
+        assertEquals("com.jsoizo:kotlin-mutation-compiler-2.5", compilerCoordinates("2.5.0").substringBeforeLast(':'))
     }
 
     @Test
     fun rejectsUnknownAndPrereleaseCompilers() {
         for (version in listOf("2.2.21", "3.0.0", "2.5.0-RC", "2.3")) {
-            assertFailsWith<GradleException> { compilerResource(version) }
+            assertFailsWith<GradleException> { compilerCoordinates(version) }
         }
     }
 }

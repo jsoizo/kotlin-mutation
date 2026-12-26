@@ -14,12 +14,15 @@ import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
 import java.io.File
 import java.nio.file.Path
+import java.util.zip.ZipFile
 import kotlin.io.path.writeText
 
 internal fun testRunFailureFile(work: File, target: String) = work.resolve("mutation/$target-test-run-failed")
 
 internal fun configureWorker(project: Project, extension: MutationExtension) {
-    val compilerJar = compilerResource(project.getKotlinPluginVersion())
+    val coordinates = compilerCoordinates(project.getKotlinPluginVersion())
+    val compilerPlugin = project.configurations.detachedConfiguration(project.dependencies.create(coordinates))
+    compilerPlugin.isTransitive = false
     val mutationTarget = mutationTargets(project).single { it.name == project.property(TARGET_PROPERTY) }
     val target = mutationTarget.name
     val work = project.layout.buildDirectory.dir("mutation/work").get().asFile
@@ -27,14 +30,18 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
     daemonPidFile(Path.of(project.property(HITS_PROPERTY).toString())).writeText(ProcessHandle.current().pid().toString())
     val tools = work.resolve("tools/$target")
     val runtime = tools.resolve("runtime")
+    val compiler = tools.resolve("compiler.jar")
     val prepare = project.tasks.register("prepareMutationTools") { task ->
         task.inputs.property("target", target)
-        task.inputs.property("compilerJar", compilerJar)
+        task.inputs.files(compilerPlugin).withPropertyName("compilerPlugin")
         task.outputs.dir(tools)
         task.doLast {
-            extract(compilerJar, tools.resolve("compiler.jar"))
-            extract("common.kt", runtime.resolve("Select.kt"))
-            extract(mutationTarget.runtime.source, runtime.resolve("Env.kt"))
+            val jar = compilerPlugin.singleFile
+            jar.copyTo(compiler, overwrite = true)
+            ZipFile(jar).use { archive ->
+                archive.extractRuntime("common.kt", runtime.resolve("Select.kt"))
+                archive.extractRuntime(mutationTarget.runtime.source, runtime.resolve("Env.kt"))
+            }
         }
     }
     val kotlin = project.extensions.getByType(KotlinMultiplatformExtension::class.java)
@@ -42,7 +49,6 @@ internal fun configureWorker(project: Project, extension: MutationExtension) {
     // commonMain would also expose the runtime to compilations of other targets
     compilation.defaultSourceSet.kotlin.srcDir(prepare.map { runtime })
     val manifest = work.resolve("mutation/$target.json")
-    val compiler = tools.resolve("compiler.jar")
     compilation.compileTaskProvider.configure { task ->
         task.dependsOn(prepare)
         task.inputs.file(compiler)
@@ -139,8 +145,10 @@ private class NativeFailFast(private val hits: Path) : TestListener {
     }
 }
 
-private fun extract(name: String, destination: File) {
+private fun ZipFile.extractRuntime(name: String, destination: File) {
+    val entry = checkNotNull(getEntry("com/jsoizo/mutation/runtime/$name")) {
+        "Missing mutation runtime source $name in ${this.name}"
+    }
     destination.parentFile.mkdirs()
-    val resource = checkNotNull(MutationPlugin::class.java.getResourceAsStream("/com/jsoizo/mutation/$name"))
-    resource.use { input -> destination.outputStream().use { input.copyTo(it) } }
+    getInputStream(entry).use { input -> destination.outputStream().use { input.copyTo(it) } }
 }
