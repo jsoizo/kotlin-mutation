@@ -11,10 +11,12 @@ internal class GradleInvocation(
     private val gradleHome: File,
     private val rootDir: File,
     output: File,
-    workerPath: String,
+    private val workerPath: String,
     start: StartParameter,
     private val daemonEnabled: Boolean,
 ) {
+    private val userHome = start.gradleUserHomeDir
+    private val excludedTasks = start.excludedTaskNames
     private val arguments = buildList {
         addAll(listOf("--project-cache-dir", output.resolve("cache").absolutePath))
         addAll(listOf("--no-build-cache", "--no-configuration-cache", "-Pkotlin.incremental=false"))
@@ -24,16 +26,24 @@ internal class GradleInvocation(
         add("-Dorg.gradle.logging.level=${start.logLevel.name.lowercase()}")
         add("-P$WORKER_PROPERTY=$workerPath")
         if (start.isOffline) add("--offline")
+        start.initScripts.forEach { addAll(listOf("--init-script", it.absolutePath)) }
+        start.includedBuilds.forEach { addAll(listOf("--include-build", it.absolutePath)) }
     }
 
     fun commandFor(target: MutationTarget): GradleCommand {
-        val buildArguments = arguments + "-P$TARGET_PROPERTY=${target.name}"
+        // `build testMutant -x jvmTest` leaves out the normal test run, not mutation testing
+        val testTask = setOf(target.testTask, "${workerPath.removeSuffix(":")}:${target.testTask}")
+        val buildArguments = arguments + "-P$TARGET_PROPERTY=${target.name}" +
+            (excludedTasks - testTask).flatMap { listOf("--exclude-task", it) }
         // The Tooling API ignores org.gradle.daemon=false
         return if (target.runtime == MutationRuntime.JVM && daemonEnabled) {
-            GradleCommand.Tooling(gradleHome, rootDir, buildArguments)
+            GradleCommand.Tooling(gradleHome, userHome, rootDir, buildArguments)
         } else {
             GradleCommand.Cli(
-                listOf(gradleHome.resolve("bin/gradle").absolutePath, "-p", rootDir.absolutePath) + buildArguments,
+                listOf(
+                    gradleHome.resolve("bin/gradle").absolutePath, "-p", rootDir.absolutePath,
+                    "--gradle-user-home", userHome.absolutePath,
+                ) + buildArguments,
             )
         }
     }
@@ -41,5 +51,5 @@ internal class GradleInvocation(
 
 internal sealed interface GradleCommand {
     data class Cli(val command: List<String>) : GradleCommand
-    data class Tooling(val gradleHome: File, val rootDir: File, val arguments: List<String>) : GradleCommand
+    data class Tooling(val gradleHome: File, val userHome: File, val rootDir: File, val arguments: List<String>) : GradleCommand
 }

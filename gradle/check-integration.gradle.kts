@@ -88,6 +88,22 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         val output = fixture.resolve("shared/build/mutation")
         val reportFile = output.resolve("report.json")
 
+        fun runFixture(log: File, options: List<String>): Int = log.outputStream().use { childOutput ->
+            execOperations.exec {
+                commandLine(
+                    executable, "-p", fixture, ":shared:testMutant", "--console=plain",
+                    "-Pintegration.projectValue=project value", "-Dintegration.systemValue=system value",
+                )
+                args(options)
+                if (offline) args("--offline")
+                kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
+                environment("MUTATION_FIXTURE_VALUE", "environment value")
+                standardOutput = childOutput
+                errorOutput = childOutput
+                isIgnoreExitValue = true
+            }.exitValue
+        }
+
         fun verifyScenario(scenario: String, expectedStatuses: List<String>) {
             Files.deleteIfExists(reportFile.toPath())
             val postTestRun = if (scenario == "post-test-failure") {
@@ -104,25 +120,14 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 }
             }
 
-            val result = log.outputStream().use { childOutput ->
-                execOperations.exec {
-                    commandLine(
-                        executable, "-p", fixture, ":shared:testMutant", "--console=plain",
-                        "-Pmutation.targets=jvm", "-Pintegration.scenario=$scenario",
-                        "-Pintegration.projectValue=project value", "-Dintegration.systemValue=system value",
-                    )
-                    if (offline) args("--offline")
-                    if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
-                    if (scenario == "fail-fast-overridden") args("-Pmutation.failFast=false")
-                    if (scenario == "worker-settings") args("--info", "-Dorg.gradle.daemon=false")
-                    postTestRun?.let { args("-Pintegration.postTestRun=$it") }
-                    kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
-                    environment("MUTATION_FIXTURE_VALUE", "environment value")
-                    standardOutput = childOutput
-                    errorOutput = childOutput
-                    isIgnoreExitValue = true
-                }
-            }
+            val options = listOf("-Pmutation.targets=jvm", "-Pintegration.scenario=$scenario") +
+                when (scenario) {
+                    "timeout" -> listOf("-Pmutation.timeoutSeconds=40")
+                    "fail-fast-overridden" -> listOf("-Pmutation.failFast=false")
+                    "worker-settings" -> listOf("--info", "-Dorg.gradle.daemon=false")
+                    else -> emptyList()
+                } + listOfNotNull(postTestRun?.let { "-Pintegration.postTestRun=$it" })
+            val exitCode = runFixture(log, options)
             requireOutcome(reportFile.isFile) { "$scenario did not produce a report." }
             val report = JsonSlurper().parse(reportFile) as Map<*, *>
             val targets = report["targets"] as Map<*, *>
@@ -193,8 +198,8 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 requireOutcome(expectedLog.all { it in workerLog }) { "$scenario expected $expectedLog in the worker log, got:\n$workerLog" }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
-            requireOutcome(result.exitValue == expectedExit) {
-                "$scenario expected Gradle exit $expectedExit, got ${result.exitValue}."
+            requireOutcome(exitCode == expectedExit) {
+                "$scenario expected Gradle exit $expectedExit, got $exitCode."
             }
         }
 
@@ -209,5 +214,12 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             }
             logger.lifecycle("Passed Gradle integration case $scenario.")
         }
+
+        val log = fixture.resolve("build/invalid-option.log")
+        val exitCode = runFixture(log, listOf("-Pmutation.targets=js", "-Pintegration.scenario=verdicts"))
+        check(exitCode == 1 && "Invalid value for -Pmutation.targets: js" in log.readText() && !reportFile.exists()) {
+            "Expected an invalid option to fail and to remove the earlier report. See $log."
+        }
+        logger.lifecycle("Passed Gradle integration case invalid-option.")
     }
 }

@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 class ResultEvaluationTest {
     private val tests = mapOf(TestCase("Boundary", "equal", skipped = false) to 1)
     private val failedTests = listOf("Boundary.equal")
-    private val baseline = BaselineResult.Passed("jvm/0.log", tests, setOf(1))
+    private val baseline = BaselineResult.Passed("jvm/baseline.log", tests, setOf(1))
     private val log = "jvm/1.log"
 
     @Test
@@ -16,7 +16,7 @@ class ResultEvaluationTest {
             evaluateCompletedTestRun(1, TestResults(tests, failedTests), true, setOf(1), log),
         )
         assertEquals(
-            TestExecution.Error(log, "Gradle exited with 0, XML reported 1 failures"),
+            TestExecution.Error(log, Reason.GradleFailed(exitCode = 0, failedTests = 1)),
             evaluateCompletedTestRun(0, TestResults(tests, failedTests), false, setOf(1), log),
         )
     }
@@ -25,14 +25,14 @@ class ResultEvaluationTest {
     fun passingBaselineRequiresAnUnchangedManifestContainingEveryRecordedHit() {
         val run = TestExecution.Passed(baseline.log, baseline.hits, baseline.tests)
 
-        assertEquals(baseline, evaluateBaseline(run, setOf(1, 2), sitesUnchanged = true))
+        assertEquals(baseline, evaluateBaseline(run, setOf(1, 2), mutationsUnchanged = true))
         assertEquals(
-            BaselineResult.Error("baseline recorded hit IDs absent from manifest", baseline.log),
-            evaluateBaseline(run, setOf(2), sitesUnchanged = true),
+            BaselineResult.Error(Reason.HitsMissingFromManifest, baseline.log),
+            evaluateBaseline(run, setOf(2), mutationsUnchanged = true),
         )
         assertEquals(
-            BaselineResult.Error("mutation sites changed during the baseline", baseline.log),
-            evaluateBaseline(run, setOf(1, 2), sitesUnchanged = false),
+            BaselineResult.Error(Reason.MutationsChangedDuringBaseline, baseline.log),
+            evaluateBaseline(run, setOf(1, 2), mutationsUnchanged = false),
         )
     }
 
@@ -41,10 +41,12 @@ class ResultEvaluationTest {
         val reached = TestExecution.Timeout(log, setOf(1), 4)
         val unreached = TestExecution.Timeout(log, emptySet(), 4)
 
-        assertEquals(MutationVerdict.Timeout(log, 4), evaluateMutant(reached, baseline, 1, sitesUnchanged = true, failFast = false))
+        assertEquals(MutationVerdict.Timeout(log, 4), evaluateMutant(reached, baseline, 1, mutationsUnchanged = true, failFast = false))
         assertEquals(
-            MutationVerdict.Error("Gradle exceeded 4s; expected hit for 1, found []; mutation sites changed after the baseline", log),
-            evaluateMutant(unreached, baseline, 1, sitesUnchanged = false, failFast = false),
+            MutationVerdict.Error(
+                listOf(Reason.TimedOut(4), Reason.UnexpectedHits(1, emptySet()), Reason.MutationsChangedAfterBaseline), log,
+            ),
+            evaluateMutant(unreached, baseline, 1, mutationsUnchanged = false, failFast = false),
         )
     }
 
@@ -56,25 +58,25 @@ class ResultEvaluationTest {
 
         assertEquals(
             MutationVerdict.Killed(log, KillCause.TestFailures(failures), testInventoryChanged = true),
-            evaluateMutant(run, baseline, 1, sitesUnchanged = true, failFast = false),
+            evaluateMutant(run, baseline, 1, mutationsUnchanged = true, failFast = false),
         )
         assertEquals(
-            MutationVerdict.Error("test inventory differs from baseline; mutation sites changed after the baseline", log, failures),
-            evaluateMutant(run, baseline, 1, sitesUnchanged = false, failFast = false),
+            MutationVerdict.Error(listOf(Reason.TestInventoryChanged, Reason.MutationsChangedAfterBaseline), log, failures),
+            evaluateMutant(run, baseline, 1, mutationsUnchanged = false, failFast = false),
         )
         assertEquals(
-            MutationVerdict.Error("expected hit for 1, found [2, 3]", log, failures),
-            evaluateMutant(run.copy(hits = setOf(3, 2)), baseline, 1, sitesUnchanged = true, failFast = false),
+            MutationVerdict.Error(listOf(Reason.UnexpectedHits(1, setOf(2, 3))), log, failures),
+            evaluateMutant(run.copy(hits = setOf(3, 2)), baseline, 1, mutationsUnchanged = true, failFast = false),
         )
     }
 
     @Test
     fun executionErrorsSkipHitValidationAndStillReportChangedSites() {
-        val run = TestExecution.Error(log, "invalid test XML")
+        val run = TestExecution.Error(log, Reason.NoExecutedTests)
 
         assertEquals(
-            MutationVerdict.Error("invalid test XML; mutation sites changed after the baseline", log),
-            evaluateMutant(run, baseline, 1, sitesUnchanged = false, failFast = false),
+            MutationVerdict.Error(listOf(Reason.NoExecutedTests, Reason.MutationsChangedAfterBaseline), log),
+            evaluateMutant(run, baseline, 1, mutationsUnchanged = false, failFast = false),
         )
     }
 }

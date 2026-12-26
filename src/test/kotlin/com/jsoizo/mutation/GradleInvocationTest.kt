@@ -33,6 +33,10 @@ class GradleInvocationTest {
             )
             isOffline = true
             logLevel = LogLevel.INFO
+            setGradleUserHomeDir(File("user home").absoluteFile)
+            addInitScript(File("company.gradle.kts").absoluteFile)
+            includeBuild(File("included").absoluteFile)
+            setExcludedTaskNames(listOf(":shared:lint", "desktopTest", ":shared:desktopTest"))
         }
 
         val invocation = GradleInvocation(gradleHome, rootDir, output, ":shared", start, daemonEnabled = true)
@@ -42,6 +46,7 @@ class GradleInvocationTest {
         )
 
         assertEquals(gradleHome, command.gradleHome)
+        assertEquals(File("user home").absoluteFile, command.userHome)
         assertEquals(rootDir, command.rootDir)
         assertEquals(
             listOf(
@@ -56,7 +61,10 @@ class GradleInvocationTest {
                 "-Dorg.gradle.logging.level=info",
                 "-Pmutation.worker=:shared",
                 "--offline",
+                "--init-script", File("company.gradle.kts").absolutePath,
+                "--include-build", File("included").absolutePath,
                 "-Pmutation.target=desktop",
+                "--exclude-task", ":shared:lint",
             ),
             command.arguments,
         )
@@ -78,6 +86,7 @@ class GradleInvocationTest {
 
         assertEquals(gradleHome.resolve("bin/gradle").absolutePath, native.first())
         assertContains(native.zipWithNext(), "-p" to rootDir.absolutePath)
+        assertContains(native.zipWithNext(), "--gradle-user-home" to start.gradleUserHomeDir.absolutePath)
         for ((target, arguments) in mapOf("desktop" to jvm, "host" to native)) {
             assertFalse("--offline" in arguments)
             assertEquals(

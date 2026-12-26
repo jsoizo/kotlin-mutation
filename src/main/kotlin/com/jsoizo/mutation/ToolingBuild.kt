@@ -27,7 +27,8 @@ internal fun runToolingBuild(
     deadline: GradleDeadline?,
 ): GradleRun = log.outputStream().use { output ->
     val connection = try {
-        GradleConnector.newConnector().useInstallation(command.gradleHome).forProjectDirectory(command.rootDir).connect()
+        GradleConnector.newConnector().useInstallation(command.gradleHome).useGradleUserHomeDir(command.userHome)
+            .forProjectDirectory(command.rootDir).connect()
     } catch (error: GradleConnectionException) {
         throw connectionFailure(error, output)
     }
@@ -105,9 +106,11 @@ private fun connectionFailure(error: GradleConnectionException, log: OutputStrea
 
 // After a test prints without end, a cancelled daemon can take minutes to process the output.
 // Its late writes could change the results of the next mutant.
-private fun stopDaemon(hits: Path, log: File) {
+internal fun stopDaemon(hits: Path, log: File) {
     try {
-        val daemon = ProcessHandle.of(Files.readString(daemonPidFile(hits)).toLong()).orElse(null) ?: return
+        // The file is empty for a moment while the daemon writes it
+        val pid = Files.readString(daemonPidFile(hits)).toLongOrNull() ?: return
+        val daemon = ProcessHandle.of(pid).orElse(null) ?: return
         daemon.destroyForcibly()
         daemon.onExit().get(CANCELLATION_GRACE_SECONDS, TimeUnit.SECONDS)
     } catch (error: Exception) {

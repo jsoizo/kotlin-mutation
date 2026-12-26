@@ -5,7 +5,7 @@ import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class TestResultsTest {
     @TempDir
@@ -33,7 +33,7 @@ class TestResultsTest {
                 ),
                 failedTests = listOf("B.repeated", "C.broken"),
             ),
-            readTestResults(directory, failFast = false),
+            readValidResults(failFast = false),
         )
     }
 
@@ -49,8 +49,9 @@ class TestResultsTest {
             val attributes = (counts + (name to 2)).entries.joinToString(" ") { (key, value) -> """$key="$value"""" }
             writeSuite("A", attributes, testCases)
 
-            val error = assertFailsWith<IllegalArgumentException>(name) { readTestResults(directory, failFast = false) }
-            assertEquals("mismatched suite counts in TEST-A.xml", error.message)
+            assertEquals(
+                TestResultFiles.Invalid("mismatched suite counts in TEST-A.xml"), readTestResults(directory, failFast = false), name,
+            )
         }
     }
 
@@ -63,17 +64,20 @@ class TestResultsTest {
         for ((kotlin, failure) in failuresByKotlinLine) {
             writeSuite("A", """tests="1"""", """<testcase classname="A" name="a"/>""")
             writeSuite("B", """tests="1" failures="1"""", """<testcase classname="B" name="b">$failure</testcase>""")
-            assertEquals(listOf("B.b"), readTestResults(directory, failFast = true).failedTests, kotlin)
+            assertEquals(listOf("B.b"), readValidResults(failFast = true).failedTests, kotlin)
 
             writeSuite(
                 "A",
                 """tests="1" failures="1"""",
                 """<testcase classname="A" name="a"><failure message="kotlin.AssertionError" type="kotlin.AssertionError"/></testcase>""",
             )
-            assertEquals(listOf("A.a"), readTestResults(directory, failFast = true).failedTests, kotlin)
-            assertEquals(listOf("A.a", "B.b"), readTestResults(directory, failFast = false).failedTests, kotlin)
+            assertEquals(listOf("A.a"), readValidResults(failFast = true).failedTests, kotlin)
+            assertEquals(listOf("A.a", "B.b"), readValidResults(failFast = false).failedTests, kotlin)
         }
     }
+
+    private fun readValidResults(failFast: Boolean): TestResults =
+        assertIs<TestResultFiles.Valid>(readTestResults(directory, failFast)).results
 
     private fun writeSuite(name: String, attributes: String, testCases: String) =
         directory.resolve("TEST-$name.xml").writeText("<testsuite $attributes>$testCases</testsuite>")

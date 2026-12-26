@@ -353,10 +353,11 @@ Some operators skip code that another operator already changes. The sections for
 1. **Build:** compile the target once with all mutants included, and compile and link its tests.
 2. **Baseline:** run the test task, such as `jvmTest`, with no active mutant. Record which mutants the tests reach.
 3. **Mutants:** for each reached mutant, run the test task again in a separate Gradle build with that mutant active.
+4. **Final baseline:** if any mutant ended in `KILLED` or `TIMEOUT`, run the test task once more with no active mutant. If it does not pass, a test probably left files or other state behind that also made the runs for mutants fail.
 
-The baseline and the runs for mutants skip the tests that match [`excludedTests`](../README.md#exclude-slow-tests).
+The baselines and the runs for mutants skip the tests that match [`excludedTests`](../README.md#exclude-slow-tests).
 
-For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets, and all targets when `org.gradle.daemon=false`, use the Gradle command line. If a build does not stop within 10 seconds after a timeout, the plugin stops the Gradle daemon that runs it.
+For JVM targets, the plugin starts each build through the Gradle Tooling API. This avoids launching a command-line client for every mutant. Gradle still configures the project and runs the test task with its dependencies and finalizers. Kotlin/Native targets, and all targets when `org.gradle.daemon=false`, use the Gradle command line. If a build does not stop within 10 seconds after a timeout, the plugin stops the Gradle daemon that runs it. After a timeout of a command-line build, it stops the daemon immediately.
 
 The tests need no changes. Only the tests of the same module and target are used.
 
@@ -396,7 +397,7 @@ The first matching row decides the status:
 `KILLED` and `TIMEOUT` count as detected. `SURVIVED` does not fail the task. `testMutant` fails if any of the following happens:
 
 - The build fails, or the plugin cannot read the list of mutants.
-- The baseline does not pass.
+- The baseline or the final baseline does not pass.
 - A mutant ends in `ERROR`.
 
-If the baseline does not pass, no mutant is run, and every mutant becomes `ERROR`.
+If the baseline does not pass, no mutant is run, and every mutant becomes `ERROR`. If only the final baseline does not pass, the mutants keep their status, but `KILLED` and `TIMEOUT` can be wrong.
