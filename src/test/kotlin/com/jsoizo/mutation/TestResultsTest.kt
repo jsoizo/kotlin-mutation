@@ -33,7 +33,7 @@ class TestResultsTest {
                 ),
                 failedTests = listOf("B.repeated", "C.broken"),
             ),
-            readTestResults(directory),
+            readTestResults(directory, failFast = false),
         )
     }
 
@@ -49,8 +49,29 @@ class TestResultsTest {
             val attributes = (counts + (name to 2)).entries.joinToString(" ") { (key, value) -> """$key="$value"""" }
             writeSuite("A", attributes, testCases)
 
-            val error = assertFailsWith<IllegalArgumentException>(name) { readTestResults(directory) }
+            val error = assertFailsWith<IllegalArgumentException>(name) { readTestResults(directory, failFast = false) }
             assertEquals("mismatched suite counts in TEST-A.xml", error.message)
+        }
+    }
+
+    @Test
+    fun omitsTheTestThatFailFastInterruptedUnlessNoOtherTestFailed() {
+        val failuresByKotlinLine = mapOf(
+            "2.3 and 2.4" to """<failure message="Unknown" type="Unknown"/>""",
+            "2.5" to """<failure message="java.lang.Error: Test running process exited unexpectedly.&#10;Current test: b" type="java.lang.Error"/>""",
+        )
+        for ((kotlin, failure) in failuresByKotlinLine) {
+            writeSuite("A", """tests="1"""", """<testcase classname="A" name="a"/>""")
+            writeSuite("B", """tests="1" failures="1"""", """<testcase classname="B" name="b">$failure</testcase>""")
+            assertEquals(listOf("B.b"), readTestResults(directory, failFast = true).failedTests, kotlin)
+
+            writeSuite(
+                "A",
+                """tests="1" failures="1"""",
+                """<testcase classname="A" name="a"><failure message="kotlin.AssertionError" type="kotlin.AssertionError"/></testcase>""",
+            )
+            assertEquals(listOf("A.a"), readTestResults(directory, failFast = true).failedTests, kotlin)
+            assertEquals(listOf("A.a", "B.b"), readTestResults(directory, failFast = false).failedTests, kotlin)
         }
     }
 

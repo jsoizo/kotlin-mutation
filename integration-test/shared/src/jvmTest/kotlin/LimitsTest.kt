@@ -14,11 +14,20 @@ class LimitsTest {
             "post-test-failure" -> 11
             else -> 10
         }
+        if (scenario.startsWith("fail-fast")) Thread.sleep(2_000)
         val fitsLimit = fits(value)
         if (scenario == "timeout" && fitsLimit) Thread.sleep(60_000)
         while (scenario == "endless-output" && fitsLimit) println("retrying")
         if (scenario == "test-process-crash" && fitsLimit) Runtime.getRuntime().halt(1)
         assertFalse(fitsLimit)
+    }
+
+    @Test
+    fun checksBoundaryAgain() {
+        if (!System.getProperty("integration.scenario").startsWith("fail-fast")) return
+        // Gradle needs a moment to stop the tests after the first failure
+        Thread.sleep(2_000)
+        assertFalse(fits(10))
     }
 
     @Test

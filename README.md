@@ -108,13 +108,27 @@ mutation {
 
 The report lists both settings. There is no warning for a name in `excludedCalls` that matches no function.
 
+### Stop at the first failed test
+
+One failed test is enough to detect a mutation. To skip the rest of the tests after that, turn on `failFast` in `build.gradle.kts`:
+
+```kotlin
+mutation {
+    failFast = true
+}
+```
+
+To override this setting for one run, pass `-Pmutation.failFast=true` or `-Pmutation.failFast=false`.
+
+The setting is off by default because the report then does not list every test that detects a mutation. The baseline still runs all tests. A mutation can change from `TIMEOUT` to `KILLED` if a test fails before another test hangs.
+
 ## Read the results
 
 Each row in `report.html` represents one mutation, showing its location, source line, mutation operator, change (`original → replacement`), and status per target. Distinct mutations at the same position appear on separate rows.
 
 | Status | Meaning |
 | --- | --- |
-| `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. |
+| `KILLED` | At least one test failed, or the test process crashed after reaching the mutation. Lists failing tests, or a reason if no failing test was recorded. With [`failFast`](#stop-at-the-first-failed-test), the list is incomplete. |
 | `SURVIVED` | All tests passed with the mutation active. Notes when the test set differs from the baseline. |
 | `NO_COVERAGE` | The baseline run never reached a state where the mutation could change the result. For example, replacing a condition with `false` has no coverage if the condition was never true, and `a ?: b` and `a?.b` have none if `a` was always `null`. |
 | `ABSENT` | This target's manifest does not contain this mutation. |

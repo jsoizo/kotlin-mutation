@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
 
 /** The `mutation` block of a build script. */
@@ -20,4 +21,10 @@ interface MutationExtension {
      * that override it. Other operators still change the arguments of these calls.
      */
     val excludedCalls: SetProperty<String>
+
+    /**
+     * Stops the run for a mutant at the first failed test. The report then lists only the tests that failed until the stop.
+     * The baseline always runs every test. Off by default. `-Pmutation.failFast` overrides this value.
+     */
+    val failFast: Property<Boolean>
 }

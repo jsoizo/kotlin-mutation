@@ -13,6 +13,7 @@ if (scenario == "kover") apply(plugin = "org.jetbrains.kotlinx.kover")
 
 if (scenario == "excluded-tests") mutation { excludedTests.add("integration.LimitsTest.checksBoundary") }
 if (scenario == "excluded-operators") mutation { excludedOperators.set(MutationOperator.entries) }
+if (scenario.startsWith("fail-fast")) mutation { failFast = true }
 
 kotlin {
     jvm()

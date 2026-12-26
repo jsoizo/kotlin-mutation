@@ -208,7 +208,7 @@ private fun terminate(process: Process, hits: Path) {
     stopTestProcesses(hits)
 }
 
-private fun stopTestProcesses(hits: Path) {
+internal fun stopTestProcesses(hits: Path) {
     // A Gradle daemon can exit while its test process is still running.
     try {
         testProcesses(hits).forEach { it.destroyForcibly() }

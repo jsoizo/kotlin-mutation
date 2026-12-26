@@ -74,6 +74,8 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "kover" to verdicts,
                 "excluded-tests" to listOf("NO_COVERAGE", "SURVIVED", "NO_COVERAGE"),
                 "excluded-operators" to emptyList(),
+                "fail-fast" to verdicts,
+                "fail-fast-overridden" to verdicts,
                 "timeout" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "endless-output" to listOf("TIMEOUT", "SURVIVED", "NO_COVERAGE"),
                 "daemon-crash" to listOf("ERROR", "SURVIVED", "NO_COVERAGE"),
@@ -110,6 +112,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     )
                     if (offline) args("--offline")
                     if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
+                    if (scenario == "fail-fast-overridden") args("-Pmutation.failFast=false")
                     if (scenario == "worker-settings") args("--info", "-Dorg.gradle.daemon=false")
                     postTestRun?.let { args("-Pintegration.postTestRun=$it") }
                     kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
@@ -164,12 +167,16 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             }
             val failure = if (scenario == "failing-baseline") baseline else mutants.singleOrNull { it["status"] == "KILLED" }
             if (failure != null) {
+                val detected = "integration.LimitsTest.checksBoundary()[jvm]"
+                val detectedAgain = "integration.LimitsTest.checksBoundaryAgain()[jvm]"
                 val failedTests = when (scenario) {
-                    "test-process-crash" -> null
-                    "junit4" -> listOf("integration.LimitsTest.checksBoundary[jvm]")
-                    else -> listOf("integration.LimitsTest.checksBoundary()[jvm]")
+                    "test-process-crash" -> listOf(null)
+                    "junit4" -> listOf(listOf("integration.LimitsTest.checksBoundary[jvm]"))
+                    "fail-fast" -> listOf(listOf(detected), listOf(detectedAgain))
+                    "fail-fast-overridden" -> listOf(listOf(detected, detectedAgain))
+                    else -> listOf(listOf(detected))
                 }
-                requireOutcome(failure["failedTests"] == failedTests) { "$scenario expected $failedTests, got $failure." }
+                requireOutcome(failure["failedTests"] in failedTests) { "$scenario expected $failedTests, got $failure." }
             }
             val expectedLog = when (scenario) {
                 "daemon-crash" -> listOf("Gradle build daemon disappeared unexpectedly")

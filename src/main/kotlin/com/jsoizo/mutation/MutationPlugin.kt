@@ -27,6 +27,7 @@ class MutationPlugin : Plugin<Project> {
         val extension = project.extensions.create("mutation", MutationExtension::class.java)
         // A value added after the compile or test task was configured would be ignored
         listOf(extension.excludedTests, extension.excludedOperators, extension.excludedCalls).forEach { it.finalizeValueOnRead() }
+        extension.failFast.convention(false)
         project.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
             val worker = project.findProperty(WORKER_PROPERTY)
             if (worker == project.path) project.afterEvaluate { configureWorker(project, extension) }
@@ -60,6 +61,9 @@ class MutationPlugin : Plugin<Project> {
         val targets = available.filter { selection == null || it.name in selection }
         val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
         require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
+        val failFast = project.providers.gradleProperty(FAIL_FAST_PROPERTY).orNull
+            ?.let { requireNotNull(it.toBooleanStrictOrNull()) { "$FAIL_FAST_PROPERTY must be true or false" } }
+            ?: extension.failFast.get()
         val output = project.layout.buildDirectory.dir("mutation").get().asFile
         val daemon = with(project.providers) { systemProperty("org.gradle.daemon").orElse(gradleProperty("org.gradle.daemon")) }.orNull
         val invocation = GradleInvocation(
@@ -76,7 +80,7 @@ class MutationPlugin : Plugin<Project> {
             val target = mutationTarget.name
             val result = MutationRunner(
                 target, work, output, invocation.commandFor(mutationTarget),
-                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout,
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout, failFast,
             ).run()
             val report = result.toReport()
             report.skippedSources.forEach { path ->

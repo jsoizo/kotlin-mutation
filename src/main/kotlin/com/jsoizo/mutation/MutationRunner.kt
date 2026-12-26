@@ -23,6 +23,7 @@ internal class MutationRunner(
     private val buildTaskPath: String,
     private val testTaskPath: String,
     private val fixedTimeoutSeconds: Int?,
+    private val failFast: Boolean,
 ) {
     private val manifestFile = instrumentedBuild.resolve("mutation/$target.json").toPath()
     private val resultsDirectory = instrumentedBuild.resolve("test-results/${target}Test").toPath()
@@ -58,7 +59,7 @@ internal class MutationRunner(
 
         val baselineTimeout = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
         val (baselineRun, baselineDuration) = measureTimedValue {
-            runTests(activeId = 0, TimeLimit(baselineTimeout, baselineTimeout))
+            runTests(activeId = 0, TimeLimit(baselineTimeout, baselineTimeout), failFast = false)
         }
         val mutantTimeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
         val mutantLimit = TimeLimit(maxOf(baselineTimeout, mutantTimeout), mutantTimeout)
@@ -68,8 +69,8 @@ internal class MutationRunner(
                 baseline !is BaselineResult.Passed -> MutationVerdict.Error("baseline did not pass")
                 site.id !in baseline.hits -> MutationVerdict.NoCoverage
                 else -> {
-                    val run = runTests(site.id, mutantLimit)
-                    evaluateMutant(run, baseline, site.id, sitesUnchanged())
+                    val run = runTests(site.id, mutantLimit, failFast)
+                    evaluateMutant(run, baseline, site.id, sitesUnchanged(), failFast)
                 }
             }
             MutantResult(site, verdict)
@@ -91,15 +92,17 @@ internal class MutationRunner(
         error.reportMessage()
     }
 
-    private fun runTests(activeId: Int, limit: TimeLimit): TestExecution {
+    private fun runTests(activeId: Int, limit: TimeLimit, failFast: Boolean): TestExecution {
         val log = logDirectory.resolve("$activeId.log")
+        // Passed even if false, because the child build also reads gradle.properties
+        val arguments = listOf(testTaskPath, "--rerun", "-P$FAIL_FAST_PROPERTY=$failFast")
         return try {
             deleteTestResults(resultsDirectory)
             Files.deleteIfExists(testRunFailure)
-            when (val run = runGradle(gradleCommand, listOf(testTaskPath, "--rerun"), log, activeId, limit)) {
+            when (val run = runGradle(gradleCommand, arguments, log, activeId, limit)) {
                 is GradleRun.TimedOut -> TestExecution.Timeout(reportPath(log), run.hits, run.seconds)
                 is GradleRun.Completed -> evaluateCompletedTestRun(
-                    run.exitCode, readTestResults(resultsDirectory), Files.exists(testRunFailure), run.hits, reportPath(log),
+                    run.exitCode, readTestResults(resultsDirectory, failFast), Files.exists(testRunFailure), run.hits, reportPath(log),
                 )
             }
         } catch (error: Exception) {

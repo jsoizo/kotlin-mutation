@@ -42,6 +42,7 @@ internal fun evaluateMutant(
     baseline: BaselineResult.Passed,
     activeId: Int,
     sitesUnchanged: Boolean,
+    failFast: Boolean,
 ): MutationVerdict {
     val unexpectedHit = if (run is TestExecution.Recorded && run.hits != setOf(activeId)) {
         "expected hit for $activeId, found ${run.hits.sorted()}"
@@ -64,7 +65,7 @@ internal fun evaluateMutant(
             }
         }
         is TestExecution.Failed -> {
-            val inventoryChanged = unexpectedHit == null && run.tests != baseline.tests
+            val inventoryChanged = !failFast && unexpectedHit == null && run.tests != baseline.tests
             if (invalidation == null) {
                 MutationVerdict.Killed(run.log, run.cause, inventoryChanged)
             } else {
