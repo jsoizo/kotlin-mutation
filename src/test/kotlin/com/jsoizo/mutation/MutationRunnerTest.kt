@@ -39,6 +39,46 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun rejectsLinkedLogDirectoryBeforePreparation() {
+        val outside = directory.resolve("outside").apply { mkdirs() }
+        val log = outside.resolve("build.log").apply { writeText("keep") }
+        val output = directory.resolve("output").apply { mkdirs() }
+        Files.createSymbolicLink(output.resolve("jvm").toPath(), outside.toPath())
+
+        val result = runTarget()
+
+        assertEquals("keep", log.readText())
+        assertIs<TargetResult.ManifestUnavailable>(result)
+        assertFalse(directory.resolve("invocations.txt").exists())
+    }
+
+    @Test
+    fun rejectsLinkedMutantLogAndContinuesWithTheNextMutant() {
+        val outside = directory.resolve("outside.log").apply { writeText("keep") }
+        val logs = directory.resolve("output/jvm").apply { mkdirs() }
+        Files.createSymbolicLink(logs.resolve("1.log").toPath(), outside.toPath())
+
+        val report = runTarget().toReport()
+
+        assertEquals("keep", outside.readText())
+        assertEquals(ReportStatus.ERROR, report.mutants[0].status)
+        assertEquals(ReportStatus.SURVIVED, report.mutants[1].status)
+        assertEquals(listOf("build", "0", "2"), invocations())
+    }
+
+    @Test
+    fun preservesFilesOutsideTheHitsDirectoryDuringCleanup() {
+        val sentinel = directory.resolve("sentinel/keep.txt")
+        sentinel.parentFile.mkdirs()
+        sentinel.writeText("keep")
+
+        val report = runTarget(first = "symlinkHit").toReport()
+
+        assertEquals(ReportStatus.ERROR, report.mutants.first().status)
+        assertEquals("keep", sentinel.readText())
+    }
+
+    @Test
     fun carriesMutationDetailsForMutantsAtTheSamePosition() {
         val mutants = runTarget().toReport().mutants
 
@@ -490,6 +530,9 @@ internal object RunnerTestProcess {
             else -> listOf(activeId)
         }
         hits.forEach { hitDirectory.resolve(it).createNewFile() }
+        if ("symlinkHit" in behavior) {
+            Files.createSymbolicLink(hitDirectory.resolve("link").toPath(), directory.resolve("sentinel").toPath())
+        }
         if ("startsLate" in behavior) Thread.sleep(1_000)
         if ("editSource" in behavior) {
             val manifest = directory.resolve("mutation/jvm.json")
