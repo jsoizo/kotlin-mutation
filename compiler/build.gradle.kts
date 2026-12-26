@@ -1,8 +1,13 @@
+import com.vanniktech.maven.publish.DeploymentValidation
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.maven.publish.base)
 }
+
+group = rootProject.group
+version = rootProject.version
 
 repositories { mavenCentral() }
 
@@ -30,7 +35,65 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-val compilerPlugins = configurations.consumable("compilerPlugins")
+val runtimeResources = "com/jsoizo/mutation/runtime"
+
+publishing.repositories.maven {
+    name = "compiler"
+    url = uri(rootProject.layout.buildDirectory.dir("compiler-repo"))
+}
+
+mavenPublishing {
+    // The release workflow waits for Maven Central in a job that can be rerun. Uploading the same version again fails.
+    publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.VALIDATED)
+    val hasSigningKey = project.hasProperty("signing.keyId") || project.hasProperty("signingInMemoryKey")
+    if (!version.toString().endsWith("-SNAPSHOT") && hasSigningKey) {
+        signAllPublications()
+    }
+}
+
+fun publishCompiler(line: String, jar: TaskProvider<Jar>) {
+    val suffix = line.replace(".", "")
+    val module = "kotlin-mutation-compiler-$line"
+    val sources = tasks.register<Jar>("sourcesJarKotlin$suffix") {
+        archiveBaseName.set(module)
+        archiveClassifier.set("sources")
+        from(sourceSets.main.map { it.allSource })
+    }
+    val docs = tasks.register<Jar>("docsJarKotlin$suffix") {
+        archiveBaseName.set(module)
+        archiveClassifier.set("javadoc")
+        from(rootProject.file("docs/compiler-plugin.md"), rootProject.file("docs/mutations.md"))
+    }
+    publishing.publications.register<MavenPublication>("kotlin$suffix") {
+        artifactId = module
+        artifact(jar)
+        artifact(sources)
+        artifact(docs)
+        pom {
+            name.set("Kotlin Mutation compiler plugin for Kotlin $line")
+            description.set("Kotlin compiler plugin that instruments Kotlin code for mutation testing.")
+            url.set("https://github.com/jsoizo/kotlin-mutation")
+            licenses {
+                license {
+                    name.set("MIT License")
+                    url.set("https://opensource.org/license/mit")
+                }
+            }
+            developers {
+                developer {
+                    id.set("jsoizo")
+                    name.set("Jun Sekine")
+                    url.set("https://github.com/jsoizo")
+                }
+            }
+            scm {
+                url.set("https://github.com/jsoizo/kotlin-mutation")
+                connection.set("scm:git:https://github.com/jsoizo/kotlin-mutation.git")
+                developerConnection.set("scm:git:ssh://git@github.com/jsoizo/kotlin-mutation.git")
+            }
+        }
+    }
+}
 
 // The compiler loads each plugin jar without resolving its dependencies
 fun Jar.bundleDependencies() {
@@ -58,7 +121,7 @@ fun testWithKotlin(
         isTransitive = false
     }
     dependencies.add(stdlib.name, "org.jetbrains.kotlin:kotlin-stdlib:$version")
-    val runtimeSources = rootProject.layout.projectDirectory.dir("src/main/resources/com/jsoizo/mutation")
+    val runtimeSources = layout.projectDirectory.dir("src/main/resources/$runtimeResources")
     val examples = layout.projectDirectory.dir("src/test/examples")
 
     return {
@@ -82,8 +145,9 @@ val currentLine = libs.versions.kotlin.get().substringBeforeLast('.')
 tasks.jar {
     archiveFileName.set("compiler-$currentLine.jar")
     bundleDependencies()
+    from(rootProject.file("LICENSE")) { into("META-INF") }
 }
-artifacts.add(compilerPlugins.name, tasks.jar)
+publishCompiler(currentLine, tasks.jar)
 val useCurrentKotlin = testWithKotlin(libs.versions.kotlin.get(), tasks.jar, sourceSets.main.get().output)
 tasks.test(useCurrentKotlin)
 tasks.register<Test>("updateExamples") {
@@ -124,8 +188,9 @@ for (version in listOf(libs.versions.kotlin23.get(), libs.versions.kotlin24.get(
         from(compile)
         from("src/main/resources")
         bundleDependencies()
+        from(rootProject.file("LICENSE")) { into("META-INF") }
     }
-    artifacts.add(compilerPlugins.name, pluginJar)
+    publishCompiler(line, pluginJar)
 
     val useKotlin = testWithKotlin(version, pluginJar, files(compile))
     val test = tasks.register<Test>("testKotlin$suffix") { useKotlin() }

@@ -7,6 +7,7 @@ kotlinx-html = "0.12.0"
 # 1.11 and later need a newer stdlib than the oldest supported Kotlin compiler has
 kotlinx-serialization = "1.10.0"
 mutation = "0.1.0-SNAPSHOT"
+maven-publish = "0.37.0"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -20,6 +21,7 @@ junit-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref 
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit" }
 
 [plugins]
+maven-publish-base = { id = "com.vanniktech.maven.publish.base", version.ref = "maven-publish" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

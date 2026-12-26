@@ -41,7 +41,7 @@ fun withSentinel(fixture: File, work: File, verify: (Process) -> Unit) {
 tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
     group = "verification"
     description = "Run the published mutation plugin in a multi-project KMP fixture."
-    dependsOn("publishAllPublicationsToSampleRepository")
+    dependsOn("publishLocalPlugins")
 
     val fixture = file("integration-test")
     val executable = requireNotNull(gradle.gradleHomeDir).resolve("bin/gradle")

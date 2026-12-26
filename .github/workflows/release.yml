@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  publish-maven:
+    name: Publish compiler plugins to Maven Central
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: maven-central
+    outputs:
+      compiler-artifacts: ${{ steps.local-publication.outputs.compiler-artifacts }}
+
+    steps:
+      - name: Check out release
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify release tag
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -nE 's/^mutation = "([^"]+)"$/\1/p' gradle/libs.versions.toml)
+          if [[ -z "$version" || "$version" == *-SNAPSHOT || "$version" != "$TAG_NAME" ]]; then
+            echo "::error::The release tag must match a non-snapshot mutation version in gradle/libs.versions.toml."
+            exit 1
+          fi
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Verify local publication
+        id: local-publication
+        run: |
+          ./gradlew validatePlugins publishLocalPlugins
+          compiler_artifacts=$(cd build/compiler-repo && find . -type f \( -name '*.pom' -o -name '*.jar' \) ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort | paste -sd ' ' -)
+          [[ -n "$compiler_artifacts" ]]
+          echo "compiler-artifacts=$compiler_artifacts" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to Maven Central
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+        run: |
+          : "${ORG_GRADLE_PROJECT_signingInMemoryKey:?Set SIGNING_IN_MEMORY_KEY in the maven-central environment}"
+          ./gradlew :compiler:publishToMavenCentral --no-configuration-cache
+
+  publish-gradle:
+    name: Publish to Gradle Plugin Portal
+    needs: publish-maven
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: gradle-plugin-portal
+
+    steps:
+      - name: Check Maven Central availability
+        env:
+          COMPILER_ARTIFACTS: ${{ needs.publish-maven.outputs.compiler-artifacts }}
+        run: |
+          read -r -a compiler_artifacts <<< "$COMPILER_ARTIFACTS"
+          [[ ${#compiler_artifacts[@]} -gt 0 ]]
+          for _ in {1..60}; do
+            missing=()
+            for artifact in "${compiler_artifacts[@]}"; do
+              if ! curl --fail --silent --head --max-time 10 --output /dev/null "https://repo.maven.apache.org/maven2/${artifact#./}"; then
+                missing+=("$artifact")
+              fi
+            done
+            if (( ${#missing[@]} == 0 )); then
+              exit 0
+            fi
+            sleep 30
+          done
+          printf '::error::Compiler artifact unavailable on Maven Central: %s\n' "${missing[@]}"
+          exit 1
+
+      - name: Check out release
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Publish to Gradle Plugin Portal
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+        run: ./gradlew publishPlugins

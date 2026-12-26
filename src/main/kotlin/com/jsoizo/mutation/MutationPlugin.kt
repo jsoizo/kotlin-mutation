@@ -3,19 +3,33 @@ package com.jsoizo.mutation
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.file.FileCollection
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
+import java.util.Properties
 
-internal fun compilerResource(version: String): String {
+private val compilerPublication by lazy {
+    Properties().apply {
+        checkNotNull(MutationPlugin::class.java.getResourceAsStream("compiler.properties")).use(::load)
+    }
+}
+
+internal fun compilerCoordinates(version: String): String {
     val line = version.substringBeforeLast('.')
-    val resource = "compiler-$line.jar"
     if (!Regex("""\d+\.\d+\.\d+""").matches(version) ||
-        MutationPlugin::class.java.getResource("/com/jsoizo/mutation/$resource") == null
+        line !in compilerPublication.getProperty("kotlinLines").split(',')
     ) {
         throw GradleException("Unsupported Kotlin version $version. Use a stable release from a supported Kotlin minor version.")
     }
-    return resource
+    val group = compilerPublication.getProperty("group")
+    val release = compilerPublication.getProperty("version")
+    return "$group:kotlin-mutation-compiler-$line:$release"
+}
+
+internal fun compilerPlugin(project: Project): FileCollection {
+    val dependency = project.dependencies.create(compilerCoordinates(project.getKotlinPluginVersion()))
+    return project.configurations.detachedConfiguration(dependency).apply { isTransitive = false }
 }
 
 internal const val BUILD_TASK = "buildMutationTests"
@@ -49,7 +63,9 @@ class MutationPlugin : Plugin<Project> {
 
     private fun runMutations(project: Project, extension: MutationExtension) {
         val version = project.getKotlinPluginVersion()
-        project.logger.lifecycle("Kotlin $version: using ${compilerResource(version)}")
+        project.logger.lifecycle("Kotlin $version: using ${compilerCoordinates(version)}")
+        // A worker build would report a missing repository only in its log
+        compilerPlugin(project).files
         val available = mutationTargets(project)
         val selection = project.providers.gradleProperty("mutation.targets").orNull
             ?.split(',')?.map(String::trim)?.distinct()

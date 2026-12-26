@@ -6,7 +6,13 @@ plugins {
     alias(libs.plugins.kover) apply false
 }
 
-repositories { mavenCentral() }
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = uri(rootDir.resolve("../build/compiler-repo")) } }
+        filter { includeModuleByRegex("""com\.jsoizo""", "kotlin-mutation-compiler-.*") }
+    }
+    mavenCentral()
+}
 
 val scenario = providers.gradleProperty("integration.scenario").get()
 if (scenario == "kover") apply(plugin = "org.jetbrains.kotlinx.kover")
