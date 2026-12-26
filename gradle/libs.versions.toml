@@ -7,7 +7,7 @@ kotlinx-html = "0.12.0"
 # 1.11 and later need a newer stdlib than the oldest supported Kotlin compiler has
 kotlinx-serialization = "1.10.0"
 mutation = "0.1.0-SNAPSHOT"
-maven-publish = "0.36.0"
+maven-publish = "0.37.0"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
