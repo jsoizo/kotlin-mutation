@@ -137,14 +137,16 @@ Each row in `report.html` represents one mutation, showing its location, source 
 
 If the baseline does not pass or any mutation ends in `ERROR`, the task fails. `SURVIVED` and `TIMEOUT` mutations do not fail the build.
 
+If any mutation was detected, the plugin runs the tests without mutations once more at the end. If they no longer pass, the task fails and the report shows a warning, because `KILLED` and `TIMEOUT` can then be wrong. The usual cause is a test that leaves files behind that make the next run fail.
+
 ### Time limits
 
-For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, and then runs them once per covered mutation. It turns off Kover in the baseline and in the runs for mutations.
+For each target, the plugin compiles and links the tests, runs them once without mutations as the baseline, then runs them once per covered mutation, and runs them without mutations again if any was detected. It turns off Kover in all of these runs.
 
 | Gradle run | Default time limit |
 | --- | --- |
 | Compile and link (including Kotlin/Native toolchain download) | None |
-| Baseline | 180 seconds |
+| Baseline, at the start and at the end | 180 seconds |
 | Each mutation, after the tests reached it | 3 × baseline duration + 10 seconds |
 | Each mutation, until the tests reach it | 180 seconds, or the limit above if that is longer |
 
@@ -152,7 +154,7 @@ To set a fixed limit for the baseline and every mutation, pass `-Pmutation.timeo
 
 ### JSON report
 
-`report.json` contains a top-level `schemaVersion` (`1`), a `targets` object, and the values of `excludedTests`, `excludedOperators`, and `excludedCalls` if there are any. Each target has a `baseline` result and a `mutants` array. If the list of mutations could not be loaded, `manifestError` replaces `baseline`. `skippedSources` lists sources outside the module directory. Each mutant has these fields:
+`report.json` contains a top-level `schemaVersion` (`1`), a `targets` object, and the values of `excludedTests`, `excludedOperators`, and `excludedCalls` if there are any. Each target has a `baseline` result and a `mutants` array. If the list of mutations could not be loaded, `manifestError` replaces `baseline`. `finalBaseline` is the result of the run without mutations at the end, if there was one. `skippedSources` lists sources outside the module directory. Each mutant has these fields:
 
 | Field | Meaning |
 | --- | --- |

@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -108,7 +109,7 @@ class MutationContextTest {
 
 class BranchConditionRegistrar : TestOperatorsRegistrar(
     listOf(
-        MutationOperator("branch-condition", enabledByDefault = true) { expression ->
+        MutantFinder(enabledByDefault = true) { expression ->
             val branch = parentOf(expression) as? IrBranch
             val written = branch?.condition == expression && expression !is IrConst
             if (written && (parentOf(branch) as IrWhen).origin == IrStatementOrigin.IF) listOfNotNull(unchanged(expression)) else emptyList()
@@ -118,10 +119,10 @@ class BranchConditionRegistrar : TestOperatorsRegistrar(
 
 @OptIn(UnsafeDuringIrConstructionAPI::class)
 class EveryCallRegistrar : TestOperatorsRegistrar(
-    listOf(MutationOperator("call", enabledByDefault = true) { expression ->
+    listOf(MutantFinder(enabledByDefault = true) { expression ->
         listOfNotNull((expression as? IrCall)?.let { unchanged(it, it.symbol.owner.name.asString()) })
     }),
 )
 
 private fun MutationContext.unchanged(expression: IrExpression, replacement: String = ""): Mutant? =
-    rangeOf(expression)?.let { Mutant("Test", it, replacement, embed = { current -> current }) }
+    rangeOf(expression)?.let { Mutant(MutatorName.EqualityOperator, it, replacement, embed = { current -> current }) }

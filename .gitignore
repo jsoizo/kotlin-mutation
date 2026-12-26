@@ -1,6 +1,7 @@
 .gradle/
 .kotlin/
 build/
+*.hprof
 .idea/
 .claude/
 .local/

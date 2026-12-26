@@ -14,25 +14,23 @@ internal fun evaluateCompletedTestRun(
         exitCode == 1 && testRunFailed ->
             TestExecution.Failed(log, hits, tests, KillCause.TestTaskFailure)
         exitCode != 0 || failedTests.isNotEmpty() ->
-            TestExecution.Error(log, "Gradle exited with $exitCode, XML reported ${failedTests.size} failures")
+            TestExecution.Error(log, Reason.GradleFailed(exitCode, failedTests.size))
         tests.keys.all { it.skipped } ->
-            TestExecution.Error(log, "test result XML is missing or has no executed tests")
+            TestExecution.Error(log, Reason.NoExecutedTests)
         else -> TestExecution.Passed(log, hits, tests)
     }
 }
 
-internal fun evaluateBaseline(run: TestExecution, manifestIds: Set<Int>, sitesUnchanged: Boolean): BaselineResult = when (run) {
+internal fun evaluateBaseline(run: TestExecution, manifestIds: Set<Int>, mutationsUnchanged: Boolean): BaselineResult = when (run) {
     is TestExecution.Passed -> when {
-        !sitesUnchanged -> BaselineResult.Error("mutation sites changed during the baseline", run.log)
-        !manifestIds.containsAll(run.hits) ->
-            BaselineResult.Error("baseline recorded hit IDs absent from manifest", run.log)
+        !mutationsUnchanged -> BaselineResult.Error(Reason.MutationsChangedDuringBaseline, run.log)
+        !manifestIds.containsAll(run.hits) -> BaselineResult.Error(Reason.HitsMissingFromManifest, run.log)
         else -> BaselineResult.Passed(run.log, run.tests, run.hits)
     }
-    is TestExecution.Failed -> BaselineResult.Error(
-        testTaskFailureReason(run.cause) ?: "baseline tests failed",
-        run.log,
-        failedTestNames(run.cause),
-    )
+    is TestExecution.Failed -> when (run.cause) {
+        is KillCause.TestFailures -> BaselineResult.Error(Reason.BaselineTestsFailed(run.cause.tests), run.log)
+        KillCause.TestTaskFailure -> BaselineResult.Error(Reason.TestTaskFailed, run.log)
+    }
     is TestExecution.Error -> BaselineResult.Error(run.reason, run.log)
     is TestExecution.Timeout -> BaselineResult.Timeout(run.log, run.timeoutSeconds)
 }
@@ -41,70 +39,42 @@ internal fun evaluateMutant(
     run: TestExecution,
     baseline: BaselineResult.Passed,
     activeId: Int,
-    sitesUnchanged: Boolean,
+    mutationsUnchanged: Boolean,
     failFast: Boolean,
 ): MutationVerdict {
-    val unexpectedHit = if (run is TestExecution.Recorded && run.hits != setOf(activeId)) {
-        "expected hit for $activeId, found ${run.hits.sorted()}"
+    val unexpectedHits = (run as? TestExecution.Recorded)?.hits?.takeIf { it != setOf(activeId) }
+    fun inventoryChanged(tests: Map<TestCase, Int>) = unexpectedHits == null && tests != baseline.tests
+
+    val verdict = when (run) {
+        is TestExecution.Error -> MutationVerdict.Error(listOf(run.reason), run.log)
+        is TestExecution.Passed -> MutationVerdict.Survived(run.log, inventoryChanged(run.tests))
+        is TestExecution.Failed -> MutationVerdict.Killed(run.log, run.cause, !failFast && inventoryChanged(run.tests))
+        is TestExecution.Timeout -> MutationVerdict.Timeout(run.log, run.timeoutSeconds)
+    }
+    val invalidations = listOfNotNull(
+        unexpectedHits?.let { Reason.UnexpectedHits(activeId, it) },
+        Reason.MutationsChangedAfterBaseline.takeUnless { mutationsUnchanged },
+    )
+    return if (invalidations.isEmpty()) {
+        verdict
     } else {
-        null
-    }
-    val sitesChanged = "mutation sites changed after the baseline".takeUnless { sitesUnchanged }
-    val invalidation = if (sitesChanged == null) unexpectedHit else joinReasons(unexpectedHit, sitesChanged)
-    return when (run) {
-        is TestExecution.Error -> MutationVerdict.Error(
-            if (sitesChanged == null) run.reason else joinReasons(run.reason, sitesChanged),
-            run.log,
-        )
-        is TestExecution.Passed -> {
-            val inventoryChanged = unexpectedHit == null && run.tests != baseline.tests
-            if (invalidation == null) {
-                MutationVerdict.Survived(run.log, inventoryChanged)
-            } else {
-                MutationVerdict.Error(joinReasons(inventoryChangeReason(inventoryChanged), invalidation), run.log)
-            }
-        }
-        is TestExecution.Failed -> {
-            val inventoryChanged = !failFast && unexpectedHit == null && run.tests != baseline.tests
-            if (invalidation == null) {
-                MutationVerdict.Killed(run.log, run.cause, inventoryChanged)
-            } else {
-                MutationVerdict.Error(
-                    joinReasons(killReason(run.cause, inventoryChanged), invalidation),
-                    run.log,
-                    failedTestNames(run.cause),
-                )
-            }
-        }
-        is TestExecution.Timeout -> if (invalidation == null) {
-            MutationVerdict.Timeout(run.log, run.timeoutSeconds)
-        } else {
-            MutationVerdict.Error(joinReasons(timeoutReason(run.timeoutSeconds), invalidation), run.log)
-        }
+        MutationVerdict.Error(verdict.reasons() + invalidations, run.log, verdict.failedTests())
     }
 }
 
-private fun joinReasons(previous: String?, next: String): String = if (previous == null) next else "$previous; $next"
-
-internal fun Throwable.reportMessage(): String =
-    message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName.ifEmpty { javaClass.name }
-
-internal fun timeoutReason(seconds: Int): String = "Gradle exceeded ${seconds}s"
-
-internal fun inventoryChangeReason(changed: Boolean): String? = "test inventory differs from baseline".takeIf { changed }
-
-internal fun failedTestNames(cause: KillCause): List<String>? = when (cause) {
-    is KillCause.TestFailures -> cause.tests
-    KillCause.TestTaskFailure -> null
+internal fun MutationVerdict.reasons(): List<Reason> = when (this) {
+    MutationVerdict.NoCoverage -> emptyList()
+    is MutationVerdict.Survived -> listOfNotNull(Reason.TestInventoryChanged.takeIf { testInventoryChanged })
+    is MutationVerdict.Killed -> listOfNotNull(
+        Reason.TestTaskFailed.takeIf { cause is KillCause.TestTaskFailure },
+        Reason.TestInventoryChanged.takeIf { testInventoryChanged },
+    )
+    is MutationVerdict.Timeout -> listOf(Reason.TimedOut(timeoutSeconds))
+    is MutationVerdict.Error -> reasons
 }
 
-internal fun killReason(cause: KillCause, inventoryChanged: Boolean): String? {
-    val taskFailure = testTaskFailureReason(cause)
-    val inventoryChange = inventoryChangeReason(inventoryChanged)
-    return if (inventoryChange == null) taskFailure else joinReasons(taskFailure, inventoryChange)
-}
-
-private fun testTaskFailureReason(cause: KillCause): String? = when (cause) {
-    is KillCause.TestFailures -> null
-    KillCause.TestTaskFailure -> "test task failed without reporting a failed test"
+internal fun MutationVerdict.failedTests(): List<String>? = when (this) {
+    is MutationVerdict.Killed -> (cause as? KillCause.TestFailures)?.tests
+    is MutationVerdict.Error -> failedTests
+    is MutationVerdict.Survived, is MutationVerdict.Timeout, MutationVerdict.NoCoverage -> null
 }

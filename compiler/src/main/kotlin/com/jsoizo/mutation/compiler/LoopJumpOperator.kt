@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irBreak
 import org.jetbrains.kotlin.ir.builders.irContinue
@@ -13,7 +14,6 @@ import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrBreakContinue
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrContinue
-import org.jetbrains.kotlin.ir.expressions.IrDeclarationReference
 import org.jetbrains.kotlin.ir.expressions.IrDoWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
@@ -30,8 +30,7 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.isMarkedNullable
 import org.jetbrains.kotlin.ir.types.isUnit
 
-internal val loopJumpOperator = MutationOperator(
-    id = "loop-jump",
+internal val loopJumpOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression ->
         listOfNotNull(
@@ -68,7 +67,7 @@ private fun MutationContext.jumpMutant(
 ): Mutant? {
     val range = rangeOf(jump) ?: return null
     val replacement = replaceToken(range, range, keyword, changedKeyword) ?: return null
-    return Mutant("LoopJump", range, replacement) { current ->
+    return Mutant(MutatorName.LoopJump, range, replacement) { current ->
         ir.irIfThenElse(ir.context.irBuiltIns.nothingType, select(), changedJump(), current)
     }
 }
@@ -101,8 +100,8 @@ private fun MutationContext.isRequiredBy(jump: IrBreakContinue, code: List<IrEle
     val assigned = skippedElements.filterIsInstance<IrSetValue>().map { it.symbol }
         .filter { (it.owner as? IrVariable)?.initializer == null }
     val uninitialized = (declaredLater + assigned).toSet()
-    val checked = checkedSymbols(skipped)
-    fun IrExpression.isChecked() = descendants().originals().symbols().let { it.isNotEmpty() && checked.containsAll(it) }
+    val checked = checkedValues(skipped)
+    fun IrExpression.isChecked() = stableValue(followsVariables = true) in checked
 
     return code.any { element ->
         when (element) {
@@ -118,13 +117,11 @@ private fun MutationContext.isRequiredBy(jump: IrBreakContinue, code: List<IrEle
     }
 }
 
-private fun List<IrElement>.symbols(): List<IrSymbol> = filterIsInstance<IrDeclarationReference>().map { it.symbol }
-
-/** Returns the symbols that [code] can check, also through a `val` such as `val ok = a != null`. */
-private fun MutationContext.checkedSymbols(code: IrElement): Set<IrSymbol> =
+/** Returns the values that [code] can check, also through a `val` such as `val ok = a != null`. */
+private fun MutationContext.checkedValues(code: IrElement): Set<List<IrSymbol>> =
     generateSequence(setOf(code)) { level ->
         level.flatMap(::possibleChecks).mapNotNull { (it as? IrGetValue)?.immutableInitializer() }.toSet().ifEmpty { null }
-    }.flatten().flatMap { possibleChecks(it).symbols() }.toSet()
+    }.flatten().flatMap(::possibleChecks).mapNotNull { (it as? IrExpression)?.stableValue(followsVariables = true) }.toSet()
 
 private fun MutationContext.possibleChecks(code: IrElement): List<IrElement> {
     val elements = code.descendants()
@@ -138,11 +135,6 @@ private fun MutationContext.valuesOnlyRead(element: IrElement): List<IrElement> 
         element.symbol != builtIns.booleanNotSymbol && !element.canHaveContract() -> element.arguments.filterNotNull()
     else -> emptyList()
 }.filter { it.isRead() }.flatMap { it.descendants() }
-
-/** After `val c = a.b`, a check of `a.b` also counts for `c`. */
-private fun List<IrElement>.originals(): List<IrElement> = flatMap { element ->
-    (element as? IrGetValue)?.immutableInitializer()?.takeIf { it.isRead() }?.descendants()?.originals() ?: listOf(element)
-}
 
 private fun IrExpression.isRead(): Boolean = when (this) {
     is IrGetValue, is IrGetObjectValue -> true

@@ -1,6 +1,10 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.ManifestEntry
+import com.jsoizo.mutation.contract.Mutation
+import com.jsoizo.mutation.contract.MutationManifest
 import java.io.File
+import kotlinx.serialization.json.Json
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.ir.IrFileEntry
@@ -15,13 +19,13 @@ import org.jetbrains.kotlin.name.FqName
 internal class MutationIrExtension(
     private val manifest: File,
     sourceRoot: File,
-    toolsRoot: File?,
-    private val operators: List<MutationOperator>,
+    buildRoot: File,
+    private val operators: List<MutantFinder>,
     private val skipsRequiredCode: Boolean = true,
     excludedCalls: List<String> = emptyList(),
 ) : IrGenerationExtension {
     private val sourceRoot = sourceRoot.canonicalFile.toPath()
-    private val toolsRoot = toolsRoot?.canonicalFile?.toPath()
+    private val buildRoot = buildRoot.canonicalFile.toPath()
     private val excludedCalls = excludedCalls.map { pattern -> pattern.split('*').joinToString(".*", transform = Regex::escape).toRegex() }
 
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
@@ -42,7 +46,7 @@ internal class MutationIrExtension(
             val source = File(file.fileEntry.name).canonicalFile
             val path = source.toPath()
             when {
-                toolsRoot?.let(path::startsWith) == true || !source.isFile -> null
+                path.startsWith(buildRoot) || !source.isFile -> null
                 !path.startsWith(sourceRoot) -> {
                     skippedSources += sourceRoot.relativize(path).toFile().invariantSeparatorsPath
                     null
@@ -74,7 +78,9 @@ internal class MutationIrExtension(
             embedMutants(file, mutantsByTarget, select, pluginContext)
         }
 
-        writeMutationManifest(manifest, ids, skippedSources)
+        manifest.parentFile.mkdirs()
+        val mutations = ids.map { (mutation, id) -> ManifestEntry(id, mutation) }
+        manifest.writeText(Json.encodeToString(MutationManifest(mutations, skippedSources.toList())) + "\n")
     }
 }
 

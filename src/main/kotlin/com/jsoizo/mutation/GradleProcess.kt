@@ -1,5 +1,6 @@
 package com.jsoizo.mutation
 
+import org.gradle.api.GradleException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -48,7 +49,7 @@ internal fun runGradle(
             is GradleCommand.Cli -> {
                 val builder = ProcessBuilder(command.command + arguments).redirectErrorStream(true).redirectOutput(log)
                 builder.environment().keys.removeAll(mutationEnvironmentKeys)
-                awaitExit(builder.start(), hits, deadline)
+                awaitExit(builder.start(), hits, log, deadline)
             }
             is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, deadline)
         }
@@ -62,22 +63,32 @@ internal fun runGradle(
 }
 
 internal fun completedBuild(exitCode: Int, hits: Path): GradleRun.Completed {
-    val ids = Files.newDirectoryStream(hits).use { paths -> paths.map { it.fileName.toString().toInt() }.toSet() }
+    val names = Files.newDirectoryStream(hits).use { paths -> paths.map { it.fileName.toString() } }
+    val ids = names.map { it.toIntOrNull() ?: throw IOException("Unexpected file in the hits directory: $it") }.toSet()
     return GradleRun.Completed(exitCode, ids)
 }
 
-private fun awaitExit(process: Process, hits: Path, deadline: GradleDeadline?): GradleRun = try {
+private fun awaitExit(process: Process, hits: Path, log: File, deadline: GradleDeadline?): GradleRun = try {
     val timedOut = deadline?.await { process.waitFor(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
-    if (timedOut != null) terminate(process, hits)
+    if (timedOut != null) terminate(process, hits, log)
     timedOut ?: completedBuild(process.waitFor(), hits)
 } catch (interrupted: InterruptedException) {
-    terminate(process, hits)
+    try {
+        terminate(process, hits, log)
+    } catch (error: GradleException) {
+        interrupted.addSuppressed(error)
+    }
     throw interrupted
 }
 
-private fun terminate(process: Process, hits: Path) {
+private fun terminate(process: Process, hits: Path, log: File) {
     val descendants = process.descendants().use { it.toList() }
     process.destroyForcibly()
     descendants.asReversed().forEach { it.destroyForcibly() }
-    stopTestProcesses(hits)
+    try {
+        // The daemon of a command-line build is not a descendant. It has no file if it did not configure the project yet.
+        if (Files.exists(daemonPidFile(hits))) stopDaemon(hits, log)
+    } finally {
+        stopTestProcesses(hits)
+    }
 }

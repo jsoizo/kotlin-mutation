@@ -1,6 +1,8 @@
 package com.jsoizo.mutation
 
+import com.jsoizo.mutation.contract.Mutation
 import kotlinx.html.FlowOrPhrasingContent
+import kotlinx.html.TD
 import kotlinx.html.body
 import kotlinx.html.code
 import kotlinx.html.h1
@@ -36,33 +38,42 @@ internal object MutationReport {
     }
 
     private val mutationOrder = compareBy(
-        MutationKey::file, MutationKey::line, MutationKey::column, MutationKey::endLine, MutationKey::endColumn,
-        MutationKey::mutatorName, MutationKey::replacement,
+        Mutation::file, Mutation::line, Mutation::column, Mutation::endLine, Mutation::endColumn,
+        { it.mutatorName.name }, Mutation::replacement,
     )
+
+    private fun files(output: File) = listOf(File(output, "report.json"), File(output, "report.html"))
+
+    /** Without this, a run that stops early leaves the report of an earlier run. */
+    fun delete(output: File) = files(output).forEach { Files.deleteIfExists(it.toPath()) }
 
     fun write(
         output: File,
         projectDir: File,
-        targets: Map<String, ReportTarget>,
+        targets: Map<String, TargetResult>,
         excludedTests: List<String> = emptyList(),
         excludedOperators: List<String> = emptyList(),
         excludedCalls: List<String> = emptyList(),
     ) {
-        val report = Report(schemaVersion = 1, excludedTests, excludedOperators, excludedCalls, targets)
+        val exclusions = mapOf("tests" to excludedTests, "operators" to excludedOperators, "calls" to excludedCalls)
+        val report = Report(
+            schemaVersion = 1, excludedTests, excludedOperators, excludedCalls, targets.mapValues { (_, target) -> target.toReport() },
+        )
         Files.createDirectories(output.toPath())
-        File(output, "report.json").writeText(json.encodeToString(report) + "\n")
-        File(output, "report.html").writeText(render(projectDir, report))
+        val (jsonFile, htmlFile) = files(output)
+        jsonFile.writeText(json.encodeToString(report) + "\n")
+        htmlFile.writeText(render(projectDir, targets, exclusions))
     }
 
-    private fun render(projectDir: File, report: Report): String {
-        val targets = report.targets
-        val rows = targets.entries
-            .flatMap { (name, target) -> target.mutants.map { name to it } }
-            .groupBy { (_, mutant) -> mutant.mutationKey }
-            .mapValues { (_, mutants) -> mutants.toMap() }
-            .toList()
-            .sortedWith(compareBy(mutationOrder) { (mutation, _) -> mutation })
-        val sources = rows.map { (mutation, _) -> mutation.file }.distinct().associateWith { readSource(projectDir, it) }
+    private fun render(projectDir: File, targets: Map<String, TargetResult>, exclusions: Map<String, List<String>>): String {
+        val verdicts = targets.mapValues { (_, target) ->
+            when (target) {
+                is TargetResult.ManifestUnavailable -> emptyMap()
+                is TargetResult.ManifestLoaded -> target.mutants.associate { it.mutation to it.verdict }
+            }
+        }
+        val mutations = verdicts.values.flatMap { it.keys }.distinct().sortedWith(mutationOrder)
+        val sources = mutations.map { it.file }.distinct().associateWith { readSource(projectDir, it) }
         return buildString {
             appendLine("<!doctype html>")
             appendHTML(prettyPrint = false).html {
@@ -78,21 +89,10 @@ internal object MutationReport {
                     p {
                         +targets.entries.joinToString(" · ") { (name, target) -> target.headline(name) }
                     }
-                    mapOf(
-                        "tests" to report.excludedTests,
-                        "operators" to report.excludedOperators,
-                        "calls" to report.excludedCalls,
-                    ).filterValues { it.isNotEmpty() }.forEach { (kind, excluded) ->
+                    exclusions.filterValues { it.isNotEmpty() }.forEach { (kind, excluded) ->
                         p { +"Excluded $kind: ${excluded.joinToString(", ")}" }
                     }
-                    targets.forEach { (name, target) ->
-                        if (target.skippedSources.isNotEmpty()) {
-                            p {
-                                +"$name skipped sources outside the module directory: "
-                                +target.skippedSources.joinToString(", ")
-                            }
-                        }
-                    }
+                    targets.flatMap { (name, target) -> target.warnings(name) }.forEach { p { +it } }
                     main {
                         table {
                             thead {
@@ -102,27 +102,17 @@ internal object MutationReport {
                                 }
                             }
                             tbody {
-                                rows.forEach { (mutation, mutants) ->
-                                    val (file, line, column) = mutation
+                                mutations.forEach { mutation ->
+                                    val line = sources.getValue(mutation.file).getOrNull(mutation.line - 1)
                                     tr {
                                         td {
-                                            small { +"$file:$line:$column" }
-                                            code {
-                                                +(sources.getValue(file).getOrNull(line - 1)?.trim { Character.isWhitespace(it) }
-                                                    ?: "Source unavailable")
-                                            }
-                                            small { +mutation.mutatorName }
-                                            code { +"${mutants.values.first().original} → ${mutation.replacement}" }
+                                            small { +"${mutation.file}:${mutation.line}:${mutation.column}" }
+                                            code { +(line?.trim { Character.isWhitespace(it) } ?: "Source unavailable") }
+                                            small { +mutation.mutatorName.name }
+                                            code { +"${mutation.original} → ${mutation.replacement}" }
                                         }
                                         targets.forEach { (name, target) ->
-                                            val mutant = mutants[name]
-                                            val reason = if (mutant == null) target.manifestError?.summary else mutant.reason
-                                            val status = mutant?.status?.name ?: if (reason == null) "ABSENT" else ReportStatus.ERROR.name
-                                            td {
-                                                span(status) { +status }
-                                                reason?.let { p { +it } }
-                                                mutant?.failedTests.orEmpty().forEach { code { +it } }
-                                            }
+                                            td { result(target, verdicts.getValue(name)[mutation]) }
                                         }
                                     }
                                 }
@@ -141,6 +131,17 @@ internal object MutationReport {
             }
             appendLine()
         }
+    }
+
+    private fun TD.result(target: TargetResult, verdict: MutationVerdict?) {
+        val (status, reason) = when {
+            verdict != null -> verdict.status.name to verdict.reasonText()
+            target is TargetResult.ManifestUnavailable -> MutantStatus.ERROR.name to target.summary
+            else -> "ABSENT" to null
+        }
+        span(status) { +status }
+        reason?.let { p { +it } }
+        verdict?.failedTests().orEmpty().forEach { code { +it } }
     }
 
     private fun FlowOrPhrasingContent.inlineCode(text: String) = code {
@@ -168,17 +169,4 @@ internal object MutationReport {
             emptyList()
         }
     }
-
-    private val ReportMutant.mutationKey: MutationKey
-        get() = MutationKey(file, line, column, endLine, endColumn, mutatorName, replacement)
-
-    private data class MutationKey(
-        val file: String,
-        val line: Int,
-        val column: Int,
-        val endLine: Int,
-        val endColumn: Int,
-        val mutatorName: String,
-        val replacement: String,
-    )
 }

@@ -231,6 +231,20 @@ class LoopJumpMutationTest {
                     return t.length
                 }
                 class Box(val item: String?)
+                fun checkedVariable(next: () -> Boolean): Int {
+                    var s: String? = "a"
+                    if (next()) s = null
+                    val t = s
+                    i@ while (true) { if (next()) continue@i; if (s == null) return 0; break }
+                    return t.length
+                }
+                fun checkedPropertyOfVariable(first: Box, next: () -> Boolean): Int {
+                    var b = first
+                    if (next()) b = Box(null)
+                    val c = b
+                    j@ while (true) { if (next()) continue@j; if (b.item == null) return 0; break }
+                    return c.item.length
+                }
                 fun checkedProperty(b: Box, next: () -> Boolean): Int {
                     val t = b.item
                     h@ while (true) { if (next()) continue@h; println(t); requireNotNull(b.item); break }

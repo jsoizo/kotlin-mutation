@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.builders.irFalse
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
@@ -14,8 +15,7 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.types.isNullable
 
-internal val booleanLiteralOperator = MutationOperator(
-    id = "boolean-literal",
+internal val booleanLiteralOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression -> listOfNotNull((expression as? IrConst)?.let(::booleanLiteralMutant)) },
 )
@@ -26,7 +26,7 @@ private fun MutationContext.booleanLiteralMutant(literal: IrConst): Mutant? {
     // A reference to a `const val` is a constant with the range of the reference
     if (textOf(range) != "$value" || !isWrittenOperand(literal) || isPartOfRequiredCheck(literal, value)) return null
 
-    return Mutant("BooleanLiteral", range, "${!value}") { current ->
+    return Mutant(MutatorName.BooleanLiteral, range, "${!value}") { current ->
         ir.irIfThenElse(literal.type, select(), if (value) ir.irFalse() else ir.irTrue(), current)
     }
 }

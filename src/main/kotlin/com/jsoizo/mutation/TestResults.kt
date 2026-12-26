@@ -1,6 +1,7 @@
 package com.jsoizo.mutation
 
 import org.w3c.dom.Element
+import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -13,9 +14,20 @@ internal data class TestCase(val className: String, val name: String, val skippe
 
 internal data class TestResults(val tests: Map<TestCase, Int>, val failedTests: List<String>)
 
+internal sealed interface TestResultFiles {
+    data class Valid(val results: TestResults) : TestResultFiles
+    data class Invalid(val message: String) : TestResultFiles
+}
+
 internal fun deleteTestResults(directory: Path) = xmlFiles(directory).forEach { Files.delete(it) }
 
-internal fun readTestResults(directory: Path, failFast: Boolean): TestResults {
+internal fun readTestResults(directory: Path, failFast: Boolean): TestResultFiles = try {
+    TestResultFiles.Valid(parseTestResults(directory, failFast))
+} catch (error: SAXException) {
+    TestResultFiles.Invalid(error.reportMessage())
+}
+
+private fun parseTestResults(directory: Path, failFast: Boolean): TestResults {
     val parser = DocumentBuilderFactory.newDefaultInstance().apply {
         setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -43,12 +55,12 @@ private fun reportsInterruptedTest(result: Element): Boolean =
 private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
     val suite = parser.parse(path.toFile()).documentElement
     val children = suite.childElements().toList()
-    require(suite.tagName == "testsuite" && children.none { it.tagName == "error" || it.tagName == "failure" }) {
-        "invalid test suite in ${path.fileName}"
+    if (suite.tagName != "testsuite" || children.any { it.tagName == "error" || it.tagName == "failure" }) {
+        throw SAXException("invalid test suite in ${path.fileName}")
     }
     val records = children.filter { it.tagName == "testcase" }.map { element ->
-        require(element.hasAttribute("classname") && element.hasAttribute("name")) {
-            "missing classname or name attribute on testcase in ${path.fileName}"
+        if (!element.hasAttribute("classname") || !element.hasAttribute("name")) {
+            throw SAXException("missing classname or name attribute on testcase in ${path.fileName}")
         }
         val results = element.childElements().toList()
         val tags = results.map { it.tagName }.toSet()
@@ -65,8 +77,8 @@ private fun readSuite(parser: DocumentBuilder, path: Path): List<TestRecord> {
         "failures" to records.count { it.failure },
         "errors" to records.count { it.error },
     )
-    require(counts.all { (name, count) -> (suite.getAttributeNode(name)?.value ?: "0").toInt() == count }) {
-        "mismatched suite counts in ${path.fileName}"
+    if (counts.any { (name, count) -> (suite.getAttributeNode(name)?.value ?: "0").toIntOrNull() != count }) {
+        throw SAXException("mismatched suite counts in ${path.fileName}")
     }
     return records
 }

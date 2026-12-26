@@ -72,6 +72,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "kover" to verdicts,
+                "serialization" to verdicts + listOf("KILLED", "KILLED"),
                 "excluded-tests" to listOf("NO_COVERAGE", "SURVIVED", "NO_COVERAGE"),
                 "excluded-operators" to emptyList(),
                 "fail-fast" to verdicts,
@@ -86,6 +87,22 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
         }
         val output = fixture.resolve("shared/build/mutation")
         val reportFile = output.resolve("report.json")
+
+        fun runFixture(log: File, options: List<String>): Int = log.outputStream().use { childOutput ->
+            execOperations.exec {
+                commandLine(
+                    executable, "-p", fixture, ":shared:testMutant", "--console=plain",
+                    "-Pintegration.projectValue=project value", "-Dintegration.systemValue=system value",
+                )
+                args(options)
+                if (offline) args("--offline")
+                kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
+                environment("MUTATION_FIXTURE_VALUE", "environment value")
+                standardOutput = childOutput
+                errorOutput = childOutput
+                isIgnoreExitValue = true
+            }.exitValue
+        }
 
         fun verifyScenario(scenario: String, expectedStatuses: List<String>) {
             Files.deleteIfExists(reportFile.toPath())
@@ -103,25 +120,14 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 }
             }
 
-            val result = log.outputStream().use { childOutput ->
-                execOperations.exec {
-                    commandLine(
-                        executable, "-p", fixture, ":shared:testMutant", "--console=plain",
-                        "-Pmutation.targets=jvm", "-Pintegration.scenario=$scenario",
-                        "-Pintegration.projectValue=project value", "-Dintegration.systemValue=system value",
-                    )
-                    if (offline) args("--offline")
-                    if (scenario == "timeout") args("-Pmutation.timeoutSeconds=40")
-                    if (scenario == "fail-fast-overridden") args("-Pmutation.failFast=false")
-                    if (scenario == "worker-settings") args("--info", "-Dorg.gradle.daemon=false")
-                    postTestRun?.let { args("-Pintegration.postTestRun=$it") }
-                    kotlinVersion.orNull?.let { args("-Psample.kotlinVersion=$it") }
-                    environment("MUTATION_FIXTURE_VALUE", "environment value")
-                    standardOutput = childOutput
-                    errorOutput = childOutput
-                    isIgnoreExitValue = true
-                }
-            }
+            val options = listOf("-Pmutation.targets=jvm", "-Pintegration.scenario=$scenario") +
+                when (scenario) {
+                    "timeout" -> listOf("-Pmutation.timeoutSeconds=40")
+                    "fail-fast-overridden" -> listOf("-Pmutation.failFast=false")
+                    "worker-settings" -> listOf("--info", "-Dorg.gradle.daemon=false", "-x", "shared:jvmTest")
+                    else -> emptyList()
+                } + listOfNotNull(postTestRun?.let { "-Pintegration.postTestRun=$it" })
+            val exitCode = runFixture(log, options)
             requireOutcome(reportFile.isFile) { "$scenario did not produce a report." }
             val report = JsonSlurper().parse(reportFile) as Map<*, *>
             val targets = report["targets"] as Map<*, *>
@@ -145,10 +151,15 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     "Expected a Gradle cleanup failure after passing tests, got $baseline."
                 }
             }
-            val expressions = listOf("value < 10", "age < 12", "temperature < 15")
+            val limits = "src/commonMain/kotlin/Limits.kt"
+            val order = "src/serialization/kotlin/Order.kt"
+            val expressions = listOf(
+                "value < 10" to limits, "age < 12" to limits, "temperature < 15" to limits,
+                "quantity > 0" to order, "require(quantity > 0)" to order,
+            )
             val expected = expressions.zip(expectedStatuses).toMap()
             if (postTestRun != null) {
-                val expectedActionFailures = expected.filterValues { it == "ERROR" }.keys
+                val expectedActionFailures = expected.filterValues { it == "ERROR" }.keys.map { (original, _) -> original }
                 val actionFailures = mutants.filter { it["original"] in expectedActionFailures }
                 val logs = actionFailures.mapNotNull { (it["log"] as? String)?.let { path -> output.resolve(path) } }.toSet()
                 val message = "Fixture post-test action failed ($postTestRun)"
@@ -160,10 +171,9 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     "$scenario expected each covered mutant to reach the failing post-test action after passing its tests. Got $actionFailures."
                 }
             }
-            val actual = mutants.associate { it["original"] to it["status"] }
-            requireOutcome(mutants.size == expected.size && actual == expected &&
-                mutants.all { it["file"] == "src/commonMain/kotlin/Limits.kt" }) {
-                "$scenario expected $expected in Limits.kt, got $actual. See $reportFile."
+            val actual = mutants.associate { (it["original"] to it["file"]) to it["status"] }
+            requireOutcome(mutants.size == expected.size && actual == expected) {
+                "$scenario expected $expected, got $actual. See $reportFile."
             }
             val failure = if (scenario == "failing-baseline") baseline else mutants.singleOrNull { it["status"] == "KILLED" }
             if (failure != null) {
@@ -184,12 +194,12 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 else -> emptyList()
             }
             if (expectedLog.isNotEmpty()) {
-                val workerLog = output.resolve(mutants.single { it["original"] == expressions.first() }["log"] as String).readText()
+                val workerLog = output.resolve(mutants.single { it["original"] == expressions.first().first }["log"] as String).readText()
                 requireOutcome(expectedLog.all { it in workerLog }) { "$scenario expected $expectedLog in the worker log, got:\n$workerLog" }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
-            requireOutcome(result.exitValue == expectedExit) {
-                "$scenario expected Gradle exit $expectedExit, got ${result.exitValue}."
+            requireOutcome(exitCode == expectedExit) {
+                "$scenario expected Gradle exit $expectedExit, got $exitCode."
             }
         }
 
@@ -204,5 +214,12 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             }
             logger.lifecycle("Passed Gradle integration case $scenario.")
         }
+
+        val log = fixture.resolve("build/invalid-option.log")
+        val exitCode = runFixture(log, listOf("-Pmutation.targets=js", "-Pintegration.scenario=verdicts"))
+        check(exitCode == 1 && "Invalid value for -Pmutation.targets: js" in log.readText() && !reportFile.exists()) {
+            "Expected an invalid option to fail and to remove the earlier report. See $log."
+        }
+        logger.lifecycle("Passed Gradle integration case invalid-option.")
     }
 }

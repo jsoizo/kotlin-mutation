@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
@@ -17,8 +18,7 @@ private val until = RangeForm("until", "until")
 
 private val rangeChanges = listOf(closed to halfOpen, halfOpen to closed, until to closed)
 
-internal val rangeOperator = MutationOperator(
-    id = "range",
+internal val rangeOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression -> listOfNotNull((expression as? IrCall)?.let(::rangeMutant)) },
 )
@@ -43,7 +43,7 @@ private fun MutationContext.rangeMutant(call: IrCall): Mutant? {
     } else {
         replaced
     }
-    return Mutant("RangeOperator", range, replacement) { current ->
+    return Mutant(MutatorName.RangeOperator, range, replacement) { current ->
         callInstead(call, changedFunction, current)
     }
 }

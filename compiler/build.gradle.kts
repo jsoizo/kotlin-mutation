@@ -20,11 +20,13 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 val bundled = configurations.create("bundled") {
     isTransitive = false
     isCanBeConsumed = false
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
 }
 configurations.compileOnly { extendsFrom(bundled) }
 configurations.testImplementation { extendsFrom(bundled) }
 
 dependencies {
+    bundled(project(":contract"))
     bundled(libs.kotlinx.serialization.core)
     bundled(libs.kotlinx.serialization.json)
     compileOnly(libs.kotlin.compiler)
@@ -57,7 +59,7 @@ fun publishCompiler(line: String, jar: TaskProvider<Jar>) {
     val sources = tasks.register<Jar>("sourcesJarKotlin$suffix") {
         archiveBaseName.set(module)
         archiveClassifier.set("sources")
-        from(sourceSets.main.map { it.allSource })
+        from(sourceSets.main.map { it.allSource }, project(":contract").file("src/main/kotlin"))
     }
     val docs = tasks.register<Jar>("docsJarKotlin$suffix") {
         archiveBaseName.set(module)

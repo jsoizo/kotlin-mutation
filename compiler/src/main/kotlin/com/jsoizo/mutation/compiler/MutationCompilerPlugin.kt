@@ -2,6 +2,9 @@
 
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.MutationOperator
+import com.jsoizo.mutation.contract.COMPILER_PLUGIN_ID
+import com.jsoizo.mutation.contract.CompilerOption
 import java.io.File
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.compiler.plugin.AbstractCliOption
@@ -12,76 +15,52 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 
-private const val PLUGIN_ID = "com.jsoizo.kotlin-mutation"
 internal val manifestPath = CompilerConfigurationKey.create<File>("Kotlin Mutation manifest path")
 internal val sourceRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation source root")
-internal val toolsRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation tools root")
-internal val operatorIds = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation operator ids")
-internal val excludedOperatorIds = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation excluded operator ids")
+internal val buildRootPath = CompilerConfigurationKey.create<File>("Kotlin Mutation build root")
+internal val selectedOperators = CompilerConfigurationKey.create<List<MutationOperator>>("Kotlin Mutation operators")
+internal val excludedOperators = CompilerConfigurationKey.create<List<MutationOperator>>("Kotlin Mutation excluded operators")
 internal val excludedCallPatterns = CompilerConfigurationKey.create<List<String>>("Kotlin Mutation excluded calls")
 
 class MutationCommandLineProcessor : CommandLineProcessor {
-    override val pluginId = PLUGIN_ID
-    override val pluginOptions = listOf(
-        CliOption("manifest", "<absolute path>", "Output path for the mutation manifest", required = true),
-        CliOption("sourceRoot", "<absolute path>", "Project directory used to compute relative source paths", required = true),
-        CliOption("toolsRoot", "<absolute path>", "Directory of Kotlin Mutation support sources to exclude", required = false),
-        CliOption(
-            "operator", "<id>", "Mutation operator to use instead of the default ones",
-            required = false, allowMultipleOccurrences = true,
-        ),
-        CliOption(
-            "excludedOperator", "<id>", "Mutation operator to leave out",
-            required = false, allowMultipleOccurrences = true,
-        ),
-        CliOption(
-            "excludedCall", "<pattern>", "Qualified name of functions whose calls are not removed",
-            required = false, allowMultipleOccurrences = true,
-        ),
-    )
+    private val options = CompilerOption.entries.associateBy {
+        CliOption(it.optionName, it.valueDescription, it.description, it.required, it.repeatable)
+    }
+    override val pluginId = COMPILER_PLUGIN_ID
+    override val pluginOptions = options.keys
 
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
-        val listKey = when (option.optionName) {
-            "operator" -> operatorIds
-            "excludedOperator" -> excludedOperatorIds
-            "excludedCall" -> excludedCallPatterns
-            else -> null
+        fun path(): File = File(value).also {
+            if (!it.isAbsolute) throw CliOptionProcessingException("Kotlin Mutation ${option.optionName} path must be absolute: $value")
         }
-        if (listKey != null) {
-            configuration.add(listKey, value)
-            return
+
+        fun operator(): MutationOperator = MutationOperator.entries.find { it.id == value }
+            ?: throw CliOptionProcessingException("Unknown Kotlin Mutation operator: $value")
+
+        when (options.getValue(option as CliOption)) {
+            CompilerOption.MANIFEST -> configuration.put(manifestPath, path())
+            CompilerOption.SOURCE_ROOT -> configuration.put(sourceRootPath, path())
+            CompilerOption.BUILD_ROOT -> configuration.put(buildRootPath, path())
+            CompilerOption.OPERATOR -> configuration.add(selectedOperators, operator())
+            CompilerOption.EXCLUDED_OPERATOR -> configuration.add(excludedOperators, operator())
+            CompilerOption.EXCLUDED_CALL -> configuration.add(excludedCallPatterns, value)
         }
-        val key = when (option.optionName) {
-            "manifest" -> manifestPath
-            "sourceRoot" -> sourceRootPath
-            "toolsRoot" -> toolsRootPath
-            else -> throw CliOptionProcessingException("Unknown Kotlin Mutation option: ${option.optionName}")
-        }
-        val file = File(value)
-        if (!file.isAbsolute) {
-            throw CliOptionProcessingException("Kotlin Mutation ${option.optionName} path must be absolute: $value")
-        }
-        configuration.put(key, file)
     }
 }
 
 class MutationCompilerPluginRegistrar : CompilerPluginRegistrar() {
-    override val pluginId = PLUGIN_ID
+    override val pluginId = COMPILER_PLUGIN_ID
     override val supportsK2 = true
 
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
-        val manifest = configuration.get(manifestPath) ?: return
-        val sourceRoot = configuration.getNotNull(sourceRootPath)
-        val toolsRoot = configuration.get(toolsRootPath)
-        val operators = configuration.get(operatorIds)?.map(::operatorWithId) ?: mutationOperators.filter { it.enabledByDefault }
-        val excludedOperators = configuration.getList(excludedOperatorIds).map(::operatorWithId)
+        val operators = configuration.get(selectedOperators) ?: MutationOperator.entries.filter { it.finder.enabledByDefault }
         val extension = MutationIrExtension(
-            manifest, sourceRoot, toolsRoot, operators - excludedOperators,
+            configuration.getNotNull(manifestPath),
+            configuration.getNotNull(sourceRootPath),
+            configuration.getNotNull(buildRootPath),
+            (operators - configuration.getList(excludedOperators).toSet()).map { it.finder },
             excludedCalls = configuration.getList(excludedCallPatterns),
         )
         IrGenerationExtension.registerExtension(extension)
     }
 }
-
-private fun operatorWithId(id: String): MutationOperator =
-    requireNotNull(mutationOperators.find { it.id == id }) { "Unknown Kotlin Mutation operator: $id" }

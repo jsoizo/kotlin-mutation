@@ -2,6 +2,7 @@ import com.jsoizo.mutation.MutationOperator
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.mutation)
     alias(libs.plugins.kover) apply false
 }
@@ -16,16 +17,31 @@ repositories {
 
 val scenario = providers.gradleProperty("integration.scenario").get()
 if (scenario == "kover") apply(plugin = "org.jetbrains.kotlinx.kover")
+if (scenario == "serialization") apply(plugin = "org.jetbrains.kotlin.plugin.serialization")
 
 if (scenario == "excluded-tests") mutation { excludedTests.add("integration.LimitsTest.checksBoundary") }
 if (scenario == "excluded-operators") mutation { excludedOperators.set(MutationOperator.entries) }
 if (scenario.startsWith("fail-fast")) mutation { failFast = true }
+
+val generateSource = tasks.register("generateSource") {
+    val directory = layout.buildDirectory.dir("generated/fixture")
+    outputs.dir(directory)
+    doLast { directory.get().file("Generated.kt").asFile.writeText("fun isGenerated(value: Int): Boolean = value < 20\n") }
+}
 
 kotlin {
     jvm()
     if (scenario == "cross-target") macosArm64()
 
     sourceSets {
+        commonMain { kotlin.srcDir(generateSource) }
+        if (scenario == "serialization") {
+            jvmMain {
+                kotlin.srcDir("src/serialization/kotlin")
+                dependencies { implementation(libs.kotlinx.serialization.json) }
+            }
+            jvmTest { kotlin.srcDir("src/serializationTest/kotlin") }
+        }
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
             if (scenario != "junit4") {

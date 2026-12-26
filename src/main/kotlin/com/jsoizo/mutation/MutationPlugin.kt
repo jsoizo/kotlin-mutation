@@ -62,65 +62,48 @@ class MutationPlugin : Plugin<Project> {
     }
 
     private fun runMutations(project: Project, extension: MutationExtension) {
+        val output = project.layout.buildDirectory.dir("mutation").get().asFile
+        MutationReport.delete(output)
         val version = project.getKotlinPluginVersion()
         project.logger.lifecycle("Kotlin $version: using ${compilerCoordinates(version)}")
+        val options = runOptions(project, extension)
         // A worker build would report a missing repository only in its log
         compilerPlugin(project).files
-        val available = mutationTargets(project)
-        val selection = project.providers.gradleProperty("mutation.targets").orNull
-            ?.split(',')?.map(String::trim)?.distinct()
-        val names = available.map { it.name }
-        require(available.isNotEmpty()) { "No jvm or macosArm64 target can be tested on this host." }
-        require(selection == null || names.containsAll(selection)) {
-            "Invalid -Pmutation.targets value. Available targets: $names"
-        }
-        val targets = available.filter { selection == null || it.name in selection }
-        val timeout = project.providers.gradleProperty("mutation.timeoutSeconds").orNull?.toInt()
-        require(timeout == null || timeout > 0) { "mutation.timeoutSeconds must be positive" }
-        val failFast = project.providers.gradleProperty(FAIL_FAST_PROPERTY).orNull
-            ?.let { requireNotNull(it.toBooleanStrictOrNull()) { "$FAIL_FAST_PROPERTY must be true or false" } }
-            ?: extension.failFast.get()
-        val output = project.layout.buildDirectory.dir("mutation").get().asFile
         val daemon = with(project.providers) { systemProperty("org.gradle.daemon").orElse(gradleProperty("org.gradle.daemon")) }.orNull
         val invocation = GradleInvocation(
             gradleHome = checkNotNull(project.gradle.gradleHomeDir),
-            rootDir = project.rootDir,
+            project = project,
             output = output,
-            workerPath = project.path,
-            start = project.gradle.startParameter,
             daemonEnabled = daemon == null || daemon.toBoolean(),
         )
-        val work = output.resolve("work")
-        var failed = false
-        val reportTargets = targets.associate { mutationTarget ->
+        val results = options.targets.fold(emptyMap<String, TargetResult>()) { finished, mutationTarget ->
             val target = mutationTarget.name
             val result = MutationRunner(
-                target, work, output, invocation.commandFor(mutationTarget),
-                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask), timeout, failFast,
+                target, output.resolve("work"), output, invocation.commandFor(mutationTarget),
+                project.absoluteProjectPath(BUILD_TASK), project.absoluteProjectPath(mutationTarget.testTask),
+                options.timeoutSeconds, options.failFast,
             ).run()
-            val report = result.toReport()
-            report.skippedSources.forEach { path ->
-                project.logger.warn(
-                    "Mutation testing skipped $target source $path because it resolves outside the module directory.",
-                )
+            project.logger.lifecycle(result.headline(target))
+            if (result is TargetResult.ManifestLoaded) {
+                result.mutants.forEach { (_, mutation, verdict) ->
+                    project.logger.lifecycle("$target ${mutation.file}:${mutation.line}:${mutation.column} ${verdict.status}")
+                }
             }
-            project.logger.lifecycle(report.headline(target))
-            report.mutants.forEach {
-                project.logger.lifecycle("$target ${it.file}:${it.line}:${it.column} ${it.status}")
-            }
-            failed = failed || result.failed
-            target to report
+            result.warnings(target).forEach(project.logger::warn)
+            val targets = finished + (target to result)
+            // Written after every target, so that an error in a later target does not lose the results
+            MutationReport.write(
+                output,
+                project.projectDir,
+                targets,
+                excludedTests = extension.excludedTests.get().sorted(),
+                excludedOperators = extension.excludedOperators.get().sorted().map { it.id },
+                excludedCalls = extension.excludedCalls.get().sorted(),
+            )
+            targets
         }
-        MutationReport.write(
-            output,
-            project.projectDir,
-            reportTargets,
-            excludedTests = extension.excludedTests.get().sorted(),
-            excludedOperators = extension.excludedOperators.get().sorted().map { it.id },
-            excludedCalls = extension.excludedCalls.get().sorted(),
-        )
         project.logger.lifecycle("Mutation report: ${output.resolve("report.html").toURI()}")
-        if (failed) {
+        if (results.values.any { it.failed }) {
             throw GradleException("Mutation testing failed. See $output/report.json")
         }
     }

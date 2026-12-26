@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.MutationOperator
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,7 +33,7 @@ class ExamplesTest {
 
     @Test
     fun coversEveryOperator() {
-        assertEquals(mutationOperators.map { it.id }.toSet(), examples.flatMap { it.operators }.toSet())
+        assertEquals(MutationOperator.entries.map { it.id }.toSet(), examples.flatMap { it.operators }.toSet())
     }
 }
 

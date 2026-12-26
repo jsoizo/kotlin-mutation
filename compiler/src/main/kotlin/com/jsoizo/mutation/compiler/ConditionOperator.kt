@@ -1,5 +1,6 @@
 package com.jsoizo.mutation.compiler
 
+import com.jsoizo.mutation.contract.MutatorName
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irFalse
 import org.jetbrains.kotlin.ir.builders.irIfThenElse
@@ -14,8 +15,7 @@ import org.jetbrains.kotlin.ir.expressions.IrWhen
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 
-internal val conditionOperator = MutationOperator(
-    id = "condition",
+internal val conditionOperator = MutantFinder(
     enabledByDefault = true,
     find = { expression ->
         listOfNotNull(conditionMutant(expression, fixed = false), conditionMutant(expression, fixed = true))
@@ -35,7 +35,7 @@ private fun MutationContext.conditionMutant(condition: IrExpression, fixed: Bool
     if (!canBeFixed || isUnchanged || breaksSmartCast(condition, fixed)) return null
 
     val range = conditionRange(condition) ?: return null
-    return Mutant("ConditionalExpression", range, fixed.toString()) { current ->
+    return Mutant(MutatorName.ConditionalExpression, range, fixed.toString()) { current ->
         if (fixed) or(current, select()) else and(current, not(select()))
     }
 }

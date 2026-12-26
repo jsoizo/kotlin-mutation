@@ -16,13 +16,13 @@ import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 
-internal class FoundMutant(val target: IrExpression, val operator: MutationOperator, val mutant: Mutant)
+internal class FoundMutant(val target: IrExpression, val operator: MutantFinder, val mutant: Mutant)
 
 internal class MutationCandidateExpressions(val expressions: List<IrExpression>, val parents: Map<IrElement, IrElement>)
 
 internal fun MutationContext.findMutants(
     expressions: List<IrExpression>,
-    operators: List<MutationOperator>,
+    operators: List<MutantFinder>,
 ): List<FoundMutant> =
     expressions
         .flatMap { target ->

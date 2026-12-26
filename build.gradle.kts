@@ -59,7 +59,17 @@ publishing {
     }
 }
 
+// Published inside the plugin jar, because nothing else uses it
+val bundled = configurations.create("bundled") {
+    isTransitive = false
+    isCanBeConsumed = false
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+}
+configurations.compileOnly { extendsFrom(bundled) }
+configurations.testImplementation { extendsFrom(bundled) }
+
 dependencies {
+    bundled(project(":contract"))
     compileOnly(libs.kotlin.gradle.plugin)
     implementation(libs.kotlinx.html)
     implementation(libs.kotlinx.serialization.json)
@@ -70,7 +80,12 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-tasks.jar { from("LICENSE") { into("META-INF") } }
+tasks.jar {
+    from("LICENSE") { into("META-INF") }
+    from({ bundled.map(::zipTree) }) { exclude("META-INF/**") }
+}
+java.withSourcesJar()
+tasks.named<Jar>("sourcesJar") { from(project(":contract").file("src/main/kotlin")) }
 tasks.test { useJUnitPlatform() }
 
 tasks.processResources {

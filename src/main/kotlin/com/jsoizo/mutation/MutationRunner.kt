@@ -1,17 +1,16 @@
 package com.jsoizo.mutation
 
-import kotlinx.serialization.json.Json
-import org.xml.sax.SAXException
+import com.jsoizo.mutation.contract.MutationManifest
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.NoSuchFileException
 import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
 import kotlin.time.measureTimedValue
 
 private const val BASELINE_TIMEOUT_SECONDS = 180
+private const val NO_MUTANT = 0
 
 internal fun mutantTimeoutSeconds(baseline: Duration): Int = ceil((baseline * 3).toDouble(DurationUnit.SECONDS)).toInt() + 10
 
@@ -36,86 +35,75 @@ internal class MutationRunner(
                 "Could not load the mutation manifest because the preparation build failed.", cause, reportPath(log),
             )
         }
-        val manifest = try {
-            readManifest()
-        } catch (error: Exception) {
-            val summary = when (error) {
-                is NoSuchFileException -> "The mutation manifest file is missing."
-                is IOException -> "The mutation manifest file could not be read."
-                is IllegalArgumentException -> "The mutation manifest file is invalid."
-                else -> throw error
-            }
-            return TargetResult.ManifestUnavailable(summary, error.reportMessage(), reportPath(log))
+        return when (val file = readManifest(files.manifest)) {
+            is ManifestFile.Invalid -> TargetResult.ManifestUnavailable(file.summary, file.cause, reportPath(log))
+            is ManifestFile.Valid -> runMutants(file.manifest)
         }
-        return runMutants(manifest)
     }
 
     private fun runMutants(manifest: MutationManifest): TargetResult.ManifestLoaded {
-        val sites = manifest.mutations.sortedBy { it.id }
+        val mutations = manifest.mutations.associateTo(sortedMapOf()) { it.id to it.mutation }
         val baselineTimeout = fixedTimeoutSeconds ?: BASELINE_TIMEOUT_SECONDS
-        val (baselineRun, baselineDuration) = measureTimedValue {
-            runTests(activeId = 0, TimeLimit(baselineTimeout, baselineTimeout), failFast = false)
+        fun runBaseline(logName: String): BaselineResult {
+            val run = runTests(NO_MUTANT, logName, TimeLimit(baselineTimeout, baselineTimeout), failFast = false)
+            return evaluateBaseline(run, mutations.keys, mutationsUnchanged(manifest))
         }
+
+        val (baseline, baselineDuration) = measureTimedValue { runBaseline("baseline") }
         val mutantTimeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
         val mutantLimit = TimeLimit(maxOf(baselineTimeout, mutantTimeout), mutantTimeout)
-        val ids = buildSet(sites.size) {
-            sites.forEach { add(it.id) }
-        }
-        val baseline = evaluateBaseline(baselineRun, ids, sitesUnchanged(manifest))
-        val outcomes = sites.map { site ->
+        val mutants = mutations.map { (id, mutation) ->
             val verdict = when {
-                baseline !is BaselineResult.Passed -> MutationVerdict.Error("baseline did not pass")
-                site.id !in baseline.hits -> MutationVerdict.NoCoverage
+                baseline !is BaselineResult.Passed -> MutationVerdict.Error(listOf(Reason.BaselineDidNotPass))
+                id !in baseline.hits -> MutationVerdict.NoCoverage
                 else -> {
-                    val run = runTests(site.id, mutantLimit, failFast)
-                    evaluateMutant(run, baseline, site.id, sitesUnchanged(manifest), failFast)
+                    val run = runTests(id, "$id", mutantLimit, failFast)
+                    evaluateMutant(run, baseline, id, mutationsUnchanged(manifest), failFast)
                 }
             }
-            MutantResult(site, verdict)
+            MutantResult(id, mutation, verdict)
         }
-        return TargetResult.ManifestLoaded(baseline, outcomes, manifest.skippedSources)
+        // A test that leaves files or other state behind can make every later run fail, whatever the mutant
+        val detected = mutants.any { it.verdict is MutationVerdict.Killed || it.verdict is MutationVerdict.Timeout }
+        val finalBaseline = if (detected) runBaseline("final-baseline") else null
+        return TargetResult.ManifestLoaded(baseline, mutants, manifest.skippedSources, finalBaseline)
     }
 
-    private fun sitesUnchanged(manifest: MutationManifest): Boolean = try {
-        readManifest().mutations == manifest.mutations
-    } catch (error: Exception) {
-        if (error !is IOException && error !is IllegalArgumentException) throw error
-        false
+    private fun mutationsUnchanged(manifest: MutationManifest): Boolean = when (val file = readManifest(files.manifest)) {
+        is ManifestFile.Invalid -> false
+        is ManifestFile.Valid -> file.manifest.mutations == manifest.mutations
     }
-
-    private fun readManifest(): MutationManifest = Json.decodeFromString(Files.readString(files.manifest.toPath()))
 
     // Reports are copied to other machines, for example as CI artifacts
     private fun reportPath(log: File): String = log.relativeTo(output).invariantSeparatorsPath
 
     private fun prepare(log: File): String? = try {
-        when (val run = runGradle(gradleCommand, listOf(buildTaskPath), log, 0, null)) {
+        when (val run = runGradle(gradleCommand, listOf(buildTaskPath), log, NO_MUTANT, null)) {
             is GradleRun.Completed -> if (run.exitCode == 0) null else "Gradle exited with ${run.exitCode}"
-            is GradleRun.TimedOut -> timeoutReason(run.seconds)
+            is GradleRun.TimedOut -> Reason.TimedOut(run.seconds).describe()
         }
     } catch (error: IOException) {
         error.reportMessage()
     }
 
-    private fun runTests(activeId: Int, limit: TimeLimit, failFast: Boolean): TestExecution {
-        val log = logDirectory.resolve("$activeId.log")
-        val path = reportPath(log)
-        val resultsDirectory = files.testResults.toPath()
-        val testRunFailure = files.testRunFailure.toPath()
+    private fun runTests(activeId: Int, logName: String, limit: TimeLimit, failFast: Boolean): TestExecution {
+        val log = logDirectory.resolve("$logName.log")
         // Passed even if false, because the child build also reads gradle.properties
         val arguments = listOf(testTaskPath, "--rerun", "-P$FAIL_FAST_PROPERTY=$failFast")
         return try {
-            deleteTestResults(resultsDirectory)
-            Files.deleteIfExists(testRunFailure)
+            deleteTestResults(files.testResults.toPath())
+            Files.deleteIfExists(files.testRunFailure.toPath())
             when (val run = runGradle(gradleCommand, arguments, log, activeId, limit)) {
-                is GradleRun.TimedOut -> TestExecution.Timeout(path, run.hits, run.seconds)
-                is GradleRun.Completed -> evaluateCompletedTestRun(
-                    run.exitCode, readTestResults(resultsDirectory, failFast), Files.exists(testRunFailure), run.hits, path,
-                )
+                is GradleRun.TimedOut -> TestExecution.Timeout(reportPath(log), run.hits, run.seconds)
+                is GradleRun.Completed -> when (val file = readTestResults(files.testResults.toPath(), failFast)) {
+                    is TestResultFiles.Invalid -> TestExecution.Error(reportPath(log), Reason.RunUnreadable(file.message))
+                    is TestResultFiles.Valid -> evaluateCompletedTestRun(
+                        run.exitCode, file.results, files.testRunFailure.exists(), run.hits, reportPath(log),
+                    )
+                }
             }
-        } catch (error: Exception) {
-            if (error !is IOException && error !is IllegalArgumentException && error !is SAXException) throw error
-            TestExecution.Error(path, error.reportMessage())
+        } catch (error: IOException) {
+            TestExecution.Error(reportPath(log), Reason.RunUnreadable(error.reportMessage()))
         }
     }
 }

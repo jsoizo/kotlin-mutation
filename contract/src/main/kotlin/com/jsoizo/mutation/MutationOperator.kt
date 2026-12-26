@@ -44,5 +44,6 @@ enum class MutationOperator {
     /** `user.copy(name = n)` becomes `user.copy()`. */
     COPY_ARGUMENT;
 
-    internal val id: String get() = name.lowercase().replace('_', '-')
+    /** The name in the reports and in `docs/mutations.md`. */
+    val id: String get() = name.lowercase().replace('_', '-')
 }

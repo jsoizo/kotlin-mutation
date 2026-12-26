@@ -210,14 +210,16 @@ private val IrBlock.safeCallSelector get() = (statements.last() as IrWhen).branc
 internal fun IrGetValue.immutableInitializer(): IrExpression? =
     (symbol.owner as? IrVariable)?.takeUnless { it.isVar }?.initializer
 
+/** Identifies the value that this expression reads. After `val y = x`, [followsVariables] treats `y` as `x` even if `x` can change. */
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun IrExpression.stableValue(): List<IrSymbol>? = when (this) {
-    is IrGetValue -> immutableInitializer()?.takeUnless { isCopyOfVariable(it) }?.stableValue() ?: listOf(symbol)
-    is IrGetField -> receiver?.stableValue().orEmpty() + symbol
+internal fun IrExpression.stableValue(followsVariables: Boolean = false): List<IrSymbol>? = when (this) {
+    is IrGetValue -> immutableInitializer()?.takeUnless { !followsVariables && isCopyOfVariable(it) }?.stableValue(followsVariables)
+        ?: listOf(symbol)
+    is IrGetField -> receiver?.stableValue(followsVariables).orEmpty() + symbol
     is IrGetObjectValue -> listOf(symbol)
-    is IrTypeOperatorCall -> if (isImplicit()) argument.stableValue() else null
+    is IrTypeOperatorCall -> if (isImplicit()) argument.stableValue(followsVariables) else null
     is IrCall -> symbol.owner.correspondingPropertySymbol?.takeIf { origin == IrStatementOrigin.GET_PROPERTY }?.let { property ->
-        if (arguments.isEmpty()) listOf(property) else arguments.singleOrNull()?.stableValue()?.plus(property)
+        if (arguments.isEmpty()) listOf(property) else arguments.singleOrNull()?.stableValue(followsVariables)?.plus(property)
     }
     else -> null
 }
