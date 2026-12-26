@@ -17,6 +17,8 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -43,6 +45,7 @@ internal sealed interface GradleRun {
 /** Only a mutant that was reached can cause an endless run, and starting Gradle can take much longer than usual. */
 internal data class TimeLimit(val secondsToReachMutant: Int, val secondsAfterwards: Int)
 
+@OptIn(ExperimentalPathApi::class)
 internal fun runGradle(
     command: GradleCommand,
     tasks: List<String>,
@@ -64,8 +67,11 @@ internal fun runGradle(
             is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, deadline)
         }
     } finally {
-        hits.toFile().deleteRecursively()
-        Files.deleteIfExists(daemonPidFile(hits))
+        try {
+            hits.deleteRecursively()
+        } finally {
+            Files.deleteIfExists(daemonPidFile(hits))
+        }
     }
 }
 
