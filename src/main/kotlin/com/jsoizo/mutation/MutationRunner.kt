@@ -58,7 +58,9 @@ internal class MutationRunner(
         }
         val mutantTimeout = fixedTimeoutSeconds ?: mutantTimeoutSeconds(baselineDuration)
         val mutantLimit = TimeLimit(maxOf(baselineTimeout, mutantTimeout), mutantTimeout)
-        val ids = sites.mapTo(mutableSetOf()) { it.id }
+        val ids = buildSet(sites.size) {
+            sites.forEach { add(it.id) }
+        }
         val baseline = evaluateBaseline(baselineRun, ids, sitesUnchanged(manifest))
         val outcomes = sites.map { site ->
             val verdict = when {
