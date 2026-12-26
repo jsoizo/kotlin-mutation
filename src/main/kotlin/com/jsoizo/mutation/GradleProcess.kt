@@ -13,7 +13,7 @@ internal const val HITS_PROPERTY = "mutation.hits"
 internal const val ACTIVE_ID_ENV = "KOTLIN_MUTATION_ID"
 internal const val HITS_ENV = "KOTLIN_MUTATION_HITS"
 
-internal val mutationEnvironment = setOf(ACTIVE_ID_ENV, HITS_ENV)
+internal val mutationEnvironmentKeys = setOf(ACTIVE_ID_ENV, HITS_ENV)
 
 // The hits directory may contain only mutation IDs
 internal fun daemonPidFile(hits: Path): Path = hits.resolveSibling("${hits.fileName}.pid")
@@ -41,7 +41,7 @@ internal fun runGradle(
         return when (command) {
             is GradleCommand.Cli -> {
                 val builder = ProcessBuilder(command.command + arguments).redirectErrorStream(true).redirectOutput(log)
-                builder.environment().keys.removeAll(mutationEnvironment)
+                builder.environment().keys.removeAll(mutationEnvironmentKeys)
                 awaitExit(builder.start(), hits, deadline)
             }
             is GradleCommand.Tooling -> runToolingBuild(command, arguments, log, hits, deadline)
@@ -55,13 +55,15 @@ internal fun runGradle(
     }
 }
 
-internal fun recordedHits(hits: Path): Set<Int> =
-    Files.newDirectoryStream(hits).use { paths -> paths.map { it.fileName.toString().toInt() }.toSet() }
+internal fun completedBuild(exitCode: Int, hits: Path): GradleRun.Completed {
+    val ids = Files.newDirectoryStream(hits).use { paths -> paths.map { it.fileName.toString().toInt() }.toSet() }
+    return GradleRun.Completed(exitCode, ids)
+}
 
 private fun awaitExit(process: Process, hits: Path, deadline: GradleDeadline?): GradleRun = try {
     val timedOut = deadline?.await { process.waitFor(it.inWholeMilliseconds, TimeUnit.MILLISECONDS) }
     if (timedOut != null) terminate(process, hits)
-    timedOut ?: GradleRun.Completed(process.waitFor(), recordedHits(hits))
+    timedOut ?: completedBuild(process.waitFor(), hits)
 } catch (interrupted: InterruptedException) {
     terminate(process, hits)
     throw interrupted

@@ -52,7 +52,7 @@ internal fun runToolingBuild(
     var started = false
     try {
         connection.newBuild().withArguments(command.arguments + arguments)
-            .setEnvironmentVariables(System.getenv() - mutationEnvironment)
+            .setEnvironmentVariables(System.getenv() - mutationEnvironmentKeys)
             .setStandardOutput(output).setStandardError(output)
             .withCancellationToken(cancellation.token())
             .run(object : ResultHandler<Void> {
@@ -81,11 +81,12 @@ internal fun runToolingBuild(
             cancelBuild()
             return timedOut
         }
-        when (val failure = finished.get()) {
-            null -> GradleRun.Completed(0, recordedHits(hits))
-            is BuildException -> GradleRun.Completed(1, recordedHits(hits))
+        val exitCode = when (val failure = finished.get()) {
+            null -> 0
+            is BuildException -> 1
             else -> throw connectionFailure(failure, output)
         }
+        completedBuild(exitCode, hits)
     } finally {
         if (started && !finished.isDone) {
             // Closing a Tooling API connection waits for pending operations.
