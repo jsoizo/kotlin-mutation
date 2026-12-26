@@ -4,6 +4,8 @@ import org.gradle.api.Project
 import org.gradle.api.tasks.testing.AbstractTestTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+import org.jetbrains.kotlin.gradle.tasks.KotlinNativeCompile
 import java.io.File
 import java.nio.file.Path
 import kotlin.io.path.writeText
@@ -56,7 +58,7 @@ private fun Project.configureMutationCompilation(
         task.inputs.file(compiler)
         task.outputs.file(files.manifest)
         task.compilerOptions.freeCompilerArgs.addAll(
-            "-Xplugin=${compiler.absolutePath}", "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${files.manifest.absolutePath}",
+            "-P", "plugin:com.jsoizo.kotlin-mutation:manifest=${files.manifest.absolutePath}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:sourceRoot=${projectDir.absolutePath}",
             "-P", "plugin:com.jsoizo.kotlin-mutation:toolsRoot=${tools.absolutePath}",
         )
@@ -65,6 +67,16 @@ private fun Project.configureMutationCompilation(
         task.compilerOptions.freeCompilerArgs.addAll(
             exclusions.flatMap { listOf("-P", "plugin:com.jsoizo.kotlin-mutation:$it") },
         )
+    }
+    // Compiler plugins run in the order of their classpath. Compose removes the positions of the code that it changes, and
+    // serialization copies code into generated functions, so both must run after the mutants are embedded.
+    when (mutationTarget.runtime) {
+        MutationRuntime.JVM -> tasks.named(compilation.compileKotlinTaskName, KotlinJvmCompile::class.java).configure { task ->
+            task.pluginClasspath.setFrom(compiler, task.pluginClasspath.from.toList())
+        }
+        MutationRuntime.MACOS_ARM64 -> tasks.named(compilation.compileKotlinTaskName, KotlinNativeCompile::class.java).configure { task ->
+            task.compilerPluginClasspath = project.files(compiler, task.compilerPluginClasspath)
+        }
     }
 }
 

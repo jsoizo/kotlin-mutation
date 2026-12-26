@@ -72,6 +72,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 "test-process-crash" to verdicts,
                 "post-test-failure" to listOf("ERROR", "ERROR", "NO_COVERAGE"),
                 "kover" to verdicts,
+                "serialization" to verdicts + listOf("KILLED", "KILLED"),
                 "excluded-tests" to listOf("NO_COVERAGE", "SURVIVED", "NO_COVERAGE"),
                 "excluded-operators" to emptyList(),
                 "fail-fast" to verdicts,
@@ -145,10 +146,15 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     "Expected a Gradle cleanup failure after passing tests, got $baseline."
                 }
             }
-            val expressions = listOf("value < 10", "age < 12", "temperature < 15")
+            val limits = "src/commonMain/kotlin/Limits.kt"
+            val order = "src/serialization/kotlin/Order.kt"
+            val expressions = listOf(
+                "value < 10" to limits, "age < 12" to limits, "temperature < 15" to limits,
+                "quantity > 0" to order, "require(quantity > 0)" to order,
+            )
             val expected = expressions.zip(expectedStatuses).toMap()
             if (postTestRun != null) {
-                val expectedActionFailures = expected.filterValues { it == "ERROR" }.keys
+                val expectedActionFailures = expected.filterValues { it == "ERROR" }.keys.map { (original, _) -> original }
                 val actionFailures = mutants.filter { it["original"] in expectedActionFailures }
                 val logs = actionFailures.mapNotNull { (it["log"] as? String)?.let { path -> output.resolve(path) } }.toSet()
                 val message = "Fixture post-test action failed ($postTestRun)"
@@ -160,10 +166,9 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                     "$scenario expected each covered mutant to reach the failing post-test action after passing its tests. Got $actionFailures."
                 }
             }
-            val actual = mutants.associate { it["original"] to it["status"] }
-            requireOutcome(mutants.size == expected.size && actual == expected &&
-                mutants.all { it["file"] == "src/commonMain/kotlin/Limits.kt" }) {
-                "$scenario expected $expected in Limits.kt, got $actual. See $reportFile."
+            val actual = mutants.associate { (it["original"] to it["file"]) to it["status"] }
+            requireOutcome(mutants.size == expected.size && actual == expected) {
+                "$scenario expected $expected, got $actual. See $reportFile."
             }
             val failure = if (scenario == "failing-baseline") baseline else mutants.singleOrNull { it["status"] == "KILLED" }
             if (failure != null) {
@@ -184,7 +189,7 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 else -> emptyList()
             }
             if (expectedLog.isNotEmpty()) {
-                val workerLog = output.resolve(mutants.single { it["original"] == expressions.first() }["log"] as String).readText()
+                val workerLog = output.resolve(mutants.single { it["original"] == expressions.first().first }["log"] as String).readText()
                 requireOutcome(expectedLog.all { it in workerLog }) { "$scenario expected $expectedLog in the worker log, got:\n$workerLog" }
             }
             val expectedExit = if ("ERROR" in expectedStatuses) 1 else 0
