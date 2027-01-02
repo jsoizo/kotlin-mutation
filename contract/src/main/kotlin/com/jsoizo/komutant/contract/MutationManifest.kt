@@ -9,6 +9,7 @@ public data class MutationManifest(
     public val skippedSources: List<String>,
     public val unmatchedIncludes: List<String> = emptyList(),
     public val skippedMutations: List<SkippedMutation> = emptyList(),
+    public val suppressedMutations: List<Mutation> = emptyList(),
 ) {
     init {
         val ids = mutableSetOf<Int>()

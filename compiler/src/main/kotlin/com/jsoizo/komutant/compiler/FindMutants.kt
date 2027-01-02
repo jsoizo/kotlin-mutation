@@ -19,7 +19,11 @@ import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 internal class FoundMutant(val mutant: Mutant, val operatorIndex: Int)
 
 /** The [mutants] are in the order of their IDs in the manifest. */
-internal class FoundMutants(mutants: List<FoundMutant>, val undecided: List<IrExpression>) {
+internal class FoundMutants(
+    mutants: List<FoundMutant>,
+    val suppressed: List<Mutant>,
+    val undecided: List<IrExpression>,
+) {
     val mutants: List<Mutant> =
         mutants.sortedWith(compareBy({ it.mutant.range.start }, { it.mutant.range.end }, { it.operatorIndex })).map {
             it.mutant
@@ -31,6 +35,7 @@ internal class MutationCandidateExpressions(val expressions: List<IrExpression>,
 internal fun MutationContext.findMutants(
     expressions: List<IrExpression>,
     operators: List<MutantFinder>,
+    suppressions: List<Suppression>,
 ): FoundMutants {
     // Results of functions come last in a range, even if their operator is selected first
     val orderedOperators = operators.sortedBy { it === booleanReturnOperator }
@@ -39,8 +44,15 @@ internal fun MutationContext.findMutants(
             undecidedIfUnfamiliar(expression) { operator.find(this, expression) }.map { index to it }
         }
     }
+    val (suppressed, mutants) =
+        findings
+            .mapNotNull { (index, finding) -> (finding as? Mutant)?.let { FoundMutant(it, index) } }
+            .partition { found ->
+                suppressions.any { it.suppresses(found.mutant, orderedOperators[found.operatorIndex]) }
+            }
     return FoundMutants(
-        mutants = findings.mapNotNull { (index, finding) -> (finding as? Mutant)?.let { FoundMutant(it, index) } },
+        mutants = mutants,
+        suppressed = suppressed.map { it.mutant },
         undecided = findings.mapNotNull { (_, finding) -> (finding as? Undecided)?.expression },
     )
 }

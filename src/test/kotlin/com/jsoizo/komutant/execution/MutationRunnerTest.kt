@@ -274,6 +274,23 @@ class MutationRunnerTest {
     }
 
     @Test
+    fun countsSuppressedMutantsOnTheChangedLines() {
+        fun counts(baseline: String, changedLines: ChangedLines?): List<Int> =
+            listOf(MutationRunner::plan, MutationRunner::run).map { start ->
+                directory.resolve("invocations.txt").delete()
+                val behaviors = listOf("suppressedMutations", baseline, "pass", "pass", "pass")
+                val outcome = start(runner(behaviors, changedLines = changedLines))
+                assertIs<TargetOutcome.ManifestLoaded>(outcome).suppressedCount
+            }
+
+        assertEquals(listOf(3, 3), counts("pass", changedLines = null))
+        assertEquals(listOf(2, 2), counts("pass", wholeFiles("Logic.kt")))
+        assertEquals(listOf(1, 1), counts("pass", lines("Logic.kt", 8..9)))
+        assertEquals(listOf(1, 1), counts("fail", wholeFiles("Price.kt")))
+        assertEquals(listOf(0, 0), counts("pass", wholeFiles("Audit.kt")))
+    }
+
+    @Test
     fun runsTheBaselineEvenIfNoChangedFileHasMutants() {
         for ((baseline, failed) in listOf("pass" to false, "fail" to true)) {
             directory.resolve("invocations.txt").delete()
@@ -840,6 +857,18 @@ internal object RunnerTestProcess {
                     )
                 "skippedMutation" ->
                     records.replaceFirst("{", """{"skippedMutations":[{"file":"Logic.kt","line":3,"column":9}],""")
+                "suppressedMutations" ->
+                    records.replaceFirst(
+                        "{",
+                        listOf("Logic.kt" to 7, "Logic.kt" to 9, "Price.kt" to 1).joinToString(
+                            ",",
+                            """{"suppressedMutations":[""",
+                            "],",
+                        ) { (file, line) ->
+                            """{"file":"$file","line":$line,"column":5,"endLine":$line,"endColumn":10,""" +
+                                """"mutatorName":"EqualityOperator","original":"a < b","replacement":"a <= b"}"""
+                        },
+                    )
                 else -> records
             },
         )

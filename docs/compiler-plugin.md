@@ -43,6 +43,8 @@ Each entry in the manifest's `mutations` array contains a positive `id` and a `m
 
 If `?.`, `?:`, `&&`, or `||` was compiled to a form the plugin does not recognize, the plugin skips any mutation that depends on it and records the expression's `file`, `line`, and `column` in the manifest's `skippedMutations` array. The manifest omits `skippedMutations` when nothing was skipped.
 
+The manifest's `suppressedMutations` array lists the mutations that [suppression comments](mutations.md#suppression-comments) removed, with the same fields as a `mutation` object. They have no ID. The manifest omits the array when nothing was suppressed. An invalid suppression comment is a compilation error.
+
 ## Compiler plugin ordering
 
 A compiler plugin that runs before Komutant can remove source positions or copy code. This can cause missing mutants or unexpected `NO_COVERAGE` results. If this happens, consider using `-Xcompiler-plugin-order` to run Komutant before that plugin. Replace `other.plugin.id` with the ID the plugin registers with the Kotlin compiler.

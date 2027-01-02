@@ -1,6 +1,5 @@
 package com.jsoizo.komutant.compiler
 
-import java.util.NavigableMap
 import java.util.TreeMap
 import org.jetbrains.kotlin.com.intellij.psi.tree.IElementType
 import org.jetbrains.kotlin.ir.IrElement
@@ -14,7 +13,10 @@ import org.jetbrains.kotlin.lexer.KtTokens
 internal data class SourceRange(val start: Int, val end: Int)
 
 internal class SourceText(private val text: String) {
-    private val codeTokens by lazy { text.codeTokens() }
+    private val tokens by lazy { text.tokens() }
+    private val codeTokens by lazy {
+        tokens.filterTo(TreeMap()) { (_, token) -> token !in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET }
+    }
     private val qualifiedStarts by lazy { codeTokens.qualifiedNameStarts() }
 
     /**
@@ -39,6 +41,14 @@ internal class SourceText(private val text: String) {
     }
 
     fun textOf(range: SourceRange): String = text.substring(range.start, range.end)
+
+    fun lineComments(): List<SourceRange> =
+        tokens.filterValues { it == KtTokens.EOL_COMMENT }.keys.map { SourceRange(it, lineEnd(it)) }
+
+    fun nextLineWithCode(after: SourceRange): SourceRange? =
+        codeTokens.ceilingKey(after.end)?.let { SourceRange(text.lastIndexOf('\n', it) + 1, lineEnd(it)) }
+
+    private fun lineEnd(offset: Int): Int = text.indexOf('\n', offset).takeIf { it >= 0 } ?: text.length
 
     fun replaceToken(range: SourceRange, searched: SourceRange, token: String, replacement: String): String? {
         val found = findToken(searched, token) ?: return null
@@ -77,12 +87,12 @@ private fun IrElement.operands(): List<IrExpression> =
         else -> listOfNotNull(safeCall()?.left)
     }
 
-private fun String.codeTokens(): NavigableMap<Int, IElementType> =
+private fun String.tokens(): Map<Int, IElementType> =
     TreeMap<Int, IElementType>().also { tokens ->
-        val lexer = KotlinLexer().apply { start(this@codeTokens) }
+        val lexer = KotlinLexer().apply { start(this@tokens) }
         while (true) {
             val token = lexer.tokenType ?: break
-            if (token !in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET) tokens[lexer.tokenStart] = token
+            tokens[lexer.tokenStart] = token
             lexer.advance()
         }
     }

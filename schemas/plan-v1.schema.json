@@ -52,6 +52,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "suppressedCount": {
+          "description": "Number of mutants that suppression comments removed. With komutant.diffBase, counts only those the run would have selected. Omitted if 0 or if the baseline did not pass.",
+          "type": "integer",
+          "minimum": 1
+        },
         "testTimes": {
           "description": "All recorded baseline test times, longest first. Empty when timing data is unavailable. Present after a passing baseline.",
           "type": "array",

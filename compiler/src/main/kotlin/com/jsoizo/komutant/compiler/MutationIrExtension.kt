@@ -66,29 +66,35 @@ internal class MutationIrExtension(
                 }
                 .sortedBy { (path, _) -> path }
 
-        val foundByFile =
-            files
-                .filter { (path, _) -> sourceFilter.selects(path) }
-                .map { (path, file) ->
-                    val candidates = file.mutationCandidateExpressions()
-                    val context =
-                        MutationContext(
-                            SourceText(file.normalizedSource()),
-                            builtIns,
-                            candidates.parents,
-                            // The replacement of the deprecated function does not exist in Kotlin 2.3.10
-                            @Suppress("DEPRECATION") pluginContext::referenceFunctions,
-                            skipsRequiredCode,
-                            excludedCalls,
-                        )
-                    val found = context.findMutants(candidates.expressions, operators)
-                    val skipped = found.undecided.mapNotNull { it.describeSkipped(path, file.fileEntry) }
-                    FoundInFile(
-                        file,
-                        found.mutants.map { DescribedRewrite(context.describe(it, path, file.fileEntry), it.rewrite) },
-                        skipped,
-                    )
-                }
+        val selectedFiles =
+            files.filter { (path, _) -> sourceFilter.selects(path) }.map { (path, file) -> SelectedFile(path, file) }
+        val invalidSuppressions = selectedFiles.flatMap { it.describeInvalidSuppressions() }
+        invalidSuppressions.forEach { pluginContext.diagnosticReporter.report(invalidSuppressionComment, it) }
+        if (invalidSuppressions.isNotEmpty()) return
+
+        val foundByFile = selectedFiles.map { selected ->
+            val path = selected.path
+            val file = selected.file
+            val candidates = file.mutationCandidateExpressions()
+            val context =
+                MutationContext(
+                    selected.source,
+                    builtIns,
+                    candidates.parents,
+                    // The replacement of the deprecated function does not exist in Kotlin 2.3.10
+                    @Suppress("DEPRECATION") pluginContext::referenceFunctions,
+                    skipsRequiredCode,
+                    excludedCalls,
+                )
+            val found = context.findMutants(candidates.expressions, operators, selected.suppressions)
+            val skipped = found.undecided.mapNotNull { it.describeSkipped(path, file.fileEntry) }
+            FoundInFile(
+                file,
+                found.mutants.map { DescribedRewrite(context.describe(it, path, file.fileEntry), it.rewrite) },
+                found.suppressed.map { context.describe(it, path, file.fileEntry) },
+                skipped,
+            )
+        }
         val ids =
             foundByFile
                 .flatMap { it.rewrites }
@@ -107,14 +113,39 @@ internal class MutationIrExtension(
         val mutations = ids.map { (mutation, id) -> ManifestEntry(id, mutation) }
         val unmatchedIncludes = sourceFilter.unmatchedIncludes(files.map { (path, _) -> path })
         val skippedMutations = foundByFile.flatMap { it.skipped }.distinct()
-        val content = MutationManifest(mutations, skippedSources.toList(), unmatchedIncludes, skippedMutations)
+        val suppressedMutations = foundByFile.flatMap { it.suppressed }.distinct()
+        val content =
+            MutationManifest(
+                mutations,
+                skippedSources.toList(),
+                unmatchedIncludes,
+                skippedMutations,
+                suppressedMutations,
+            )
         manifest.writeText(Json.encodeToString(content) + "\n")
     }
 }
 
 private class DescribedRewrite(val mutation: Mutation, val rewrite: Rewrite)
 
-private class FoundInFile(val file: IrFile, val rewrites: List<DescribedRewrite>, val skipped: List<SkippedMutation>)
+private class FoundInFile(
+    val file: IrFile,
+    val rewrites: List<DescribedRewrite>,
+    val suppressed: List<Mutation>,
+    val skipped: List<SkippedMutation>,
+)
+
+private class SelectedFile(val path: String, val file: IrFile) {
+    val source = SourceText(file.normalizedSource())
+    private val comments = source.suppressionComments()
+    val suppressions = comments.filterIsInstance<Suppression>()
+
+    fun describeInvalidSuppressions(): List<String> =
+        comments.filterIsInstance<InvalidSuppression>().map { invalid ->
+            val start = file.fileEntry.getLineAndColumnNumbers(invalid.comment.start)
+            "invalid `// komutant:` comment at $path:${start.line + 1}:${start.column + 1}: ${invalid.problem}"
+        }
+}
 
 /** IR offsets count each line break as one character and leave out the byte order mark. */
 private fun IrFile.normalizedSource(): String =

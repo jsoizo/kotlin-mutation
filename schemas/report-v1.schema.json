@@ -102,6 +102,11 @@
           "description": "Paths, relative to the module directory, of sources outside it. They get no mutations. Omitted if empty.",
           "type": "array",
           "items": { "type": "string" }
+        },
+        "suppressedCount": {
+          "description": "Number of mutants that suppression comments removed. With komutant.diffBase, counts only those the run would have selected. Omitted if 0.",
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": ["mutants"],

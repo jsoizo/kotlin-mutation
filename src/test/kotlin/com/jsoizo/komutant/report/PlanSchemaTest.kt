@@ -38,7 +38,12 @@ class PlanSchemaTest {
     @Test
     fun writesEveryKindOfTargetResult() {
         val mutation = Mutation("Logic.kt", 1, 1, 1, 6, MutatorName.EqualityOperator, "a < b", "a <= b")
-        val manifest = MutationManifest(listOf(ManifestEntry(1, mutation)), skippedSources = emptyList())
+        val manifest =
+            MutationManifest(
+                listOf(ManifestEntry(1, mutation)),
+                skippedSources = emptyList(),
+                suppressedMutations = listOf(mutation.copy(line = 3, endLine = 3)),
+            )
         val targets =
             mapOf(
                 "passed" to
@@ -90,6 +95,7 @@ class PlanSchemaTest {
                   "baseline": {"status": "PASSED", "log": "plan/passed/baseline.log"},
                   "mutantsByFile": {"Logic.kt": 1},
                   "noCoverageCount": 0,
+                  "suppressedCount": 1,
                   "testTimes": [{"test": "LogicTest.boundary", "milliseconds": 42}]
                 },
                 "failed": {

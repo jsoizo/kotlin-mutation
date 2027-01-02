@@ -135,6 +135,7 @@ internal sealed interface TargetOutcome {
         val hasMutants: Boolean
         val skippedSources: List<String>
         val unmatchedIncludes: List<String>
+        val suppressedCount: Int
     }
 
     data class ManifestUnavailable(
@@ -169,6 +170,7 @@ internal sealed interface TargetPlan : TargetOutcome {
         val changedLines: ChangedLines?,
     ) : ManifestLoaded {
         override val mutations = manifest.mutationsIn(changedLines)
+        override val suppressedCount = manifest.suppressedCountIn(changedLines)
         val mutationsToRun = mutations.filterKeys { it in baseline.hits }
         val testTimes
             get() = baseline.testTimes
@@ -183,6 +185,7 @@ internal sealed interface TargetPlan : TargetOutcome {
         val changedLines: ChangedLines?,
     ) : ManifestLoaded {
         override val mutations = manifest.mutationsIn(changedLines)
+        override val suppressedCount = manifest.suppressedCountIn(changedLines)
         override val failed
             get() = true
 
@@ -194,15 +197,21 @@ internal sealed interface TargetPlan : TargetOutcome {
                 },
                 skippedSources,
                 unmatchedIncludes,
+                suppressedCount,
                 finalBaseline = null,
             )
     }
 }
 
 private fun MutationManifest.mutationsIn(changedLines: ChangedLines?): Map<Int, Mutation> =
-    mutations
-        .associateTo(sortedMapOf()) { it.id to it.mutation }
-        .filterValues { changedLines == null || changedLines.overlap(it.file, it.line..it.endLine) }
+    mutations.associateTo(sortedMapOf()) { it.id to it.mutation }.filterValues { it.isSelected(changedLines) }
+
+private fun MutationManifest.suppressedCountIn(changedLines: ChangedLines?): Int = suppressedMutations.count {
+    it.isSelected(changedLines)
+}
+
+private fun Mutation.isSelected(changedLines: ChangedLines?): Boolean =
+    changedLines == null || changedLines.overlap(file, line..endLine)
 
 internal fun TargetPlan.Executable.mutantsByFile(): Map<String, Int> =
     mutationsToRun.values
@@ -221,6 +230,7 @@ internal sealed interface TargetResult : TargetOutcome {
         val mutants: List<MutantResult>,
         override val skippedSources: List<String>,
         override val unmatchedIncludes: List<String>,
+        override val suppressedCount: Int,
         val finalBaseline: BaselineResult?,
     ) : TargetResult, TargetOutcome.ManifestLoaded {
         override val hasMutants
