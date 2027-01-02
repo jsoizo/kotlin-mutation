@@ -8,6 +8,9 @@ import java.io.File
 import kotlinx.serialization.json.Json
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
+import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.ir.IrFileEntry
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
@@ -23,6 +26,7 @@ internal class MutationIrExtension(
     sourceRoot: File,
     buildRoot: File,
     private val operators: List<MutantFinder>,
+    private val messageCollector: MessageCollector,
     private val skipsRequiredCode: Boolean = true,
     excludedCalls: List<String> = emptyList(),
     private val sourceFilter: SourceFilter = SourceFilter(),
@@ -68,8 +72,12 @@ internal class MutationIrExtension(
 
         val selectedFiles =
             files.filter { (path, _) -> sourceFilter.selects(path) }.map { (path, file) -> SelectedFile(path, file) }
-        val invalidSuppressions = selectedFiles.flatMap { it.describeInvalidSuppressions() }
-        invalidSuppressions.forEach { pluginContext.diagnosticReporter.report(invalidSuppressionComment, it) }
+        val invalidSuppressions = selectedFiles.flatMap { selected ->
+            selected.invalidSuppressions.map { selected.file.fileEntry to it }
+        }
+        invalidSuppressions.forEach { (entry, invalid) ->
+            messageCollector.report(CompilerMessageSeverity.ERROR, invalid.problem, entry.locationOf(invalid.comment))
+        }
         if (invalidSuppressions.isNotEmpty()) return
 
         val foundByFile = selectedFiles.map { selected ->
@@ -139,12 +147,12 @@ private class SelectedFile(val path: String, val file: IrFile) {
     val source = SourceText(file.normalizedSource())
     private val comments = source.suppressionComments()
     val suppressions = comments.filterIsInstance<Suppression>()
+    val invalidSuppressions = comments.filterIsInstance<InvalidSuppression>()
+}
 
-    fun describeInvalidSuppressions(): List<String> =
-        comments.filterIsInstance<InvalidSuppression>().map { invalid ->
-            val start = file.fileEntry.getLineAndColumnNumbers(invalid.comment.start)
-            "invalid `// komutant:` comment at $path:${start.line + 1}:${start.column + 1}: ${invalid.problem}"
-        }
+private fun IrFileEntry.locationOf(range: SourceRange): CompilerMessageLocation? {
+    val start = getLineAndColumnNumbers(range.start)
+    return CompilerMessageLocation.create(name, start.line + 1, start.column + 1, null)
 }
 
 /** IR offsets count each line break as one character and leave out the byte order mark. */

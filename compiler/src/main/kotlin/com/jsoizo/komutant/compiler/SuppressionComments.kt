@@ -26,7 +26,7 @@ private fun SourceText.parseSuppression(comment: SourceRange, instruction: Strin
         disableNextLine.matchEntire(instruction)
             ?: return InvalidSuppression(
                 comment,
-                "expected `disable-next-line` after `$MARKER`, but found `$instruction`",
+                "Expected 'disable-next-line' after '$MARKER', but found '$instruction'",
             )
     val ids = match.groups[1]?.value?.split(',')?.map { it.trim() }
     val operators =
@@ -34,7 +34,8 @@ private fun SourceText.parseSuppression(comment: SourceRange, instruction: Strin
             MutationOperator.fromId(id)
                 ?: return InvalidSuppression(
                     comment,
-                    if (id.isEmpty()) "a mutation operator ID is empty" else "unknown mutation operator `$id`",
+                    if (id.isEmpty()) "Empty mutation operator ID in '$MARKER $instruction'"
+                    else "Unknown mutation operator '$id' in '$MARKER $instruction'",
                 )
         } ?: MutationOperator.entries
     return nextLineWithCode(after = comment)?.let { Suppression(it, operators) }

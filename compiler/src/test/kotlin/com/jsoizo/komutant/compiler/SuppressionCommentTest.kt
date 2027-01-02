@@ -13,7 +13,7 @@ class SuppressionCommentTest {
 
     private fun compilationErrors(source: String): List<String> {
         val failure = assertFailsWith<AssertionError> { compile(directory, jvm = source) }
-        return failure.message.orEmpty().lines().filter { it.startsWith("error: ") }
+        return failure.message.orEmpty().lines().filter { ": error: " in it }.map { it.substringAfterLast('/') }
     }
 
     @Test
@@ -166,10 +166,11 @@ class SuppressionCommentTest {
 
         assertEquals(
             listOf(
-                "error: invalid `// komutant:` comment at Jvm.kt:1:1: unknown mutation operator `boundry`",
-                "error: invalid `// komutant:` comment at Jvm.kt:3:5: a mutation operator ID is empty",
-                "error: invalid `// komutant:` comment at Jvm.kt:4:11: expected `disable-next-line` after `komutant:`, but found `disable-next-lines`",
-                "error: invalid `// komutant:` comment at Jvm.kt:5:1: unknown mutation operator `boundary arithmetic`",
+                "Jvm.kt:1:1: error: unknown mutation operator 'boundry' in 'komutant: disable-next-line boundry'",
+                "Jvm.kt:3:5: error: empty mutation operator ID in 'komutant: disable-next-line boundary,'",
+                "Jvm.kt:4:11: error: expected 'disable-next-line' after 'komutant:', but found 'disable-next-lines'",
+                "Jvm.kt:5:1: error: unknown mutation operator 'boundary arithmetic' in " +
+                    "'komutant: disable-next-line boundary arithmetic'",
             ),
             compilationErrors("\uFEFF" + source.replace("\n", "\r\n")),
         )

@@ -210,6 +210,7 @@ internal constructor(
                 configuration.getNotNull(sourceRootPath),
                 configuration.getNotNull(buildRootPath),
                 finders ?: configuration.getNotNull(selectedOperators).map { it.finder },
+                configuration.compilerMessages,
                 skipsRequiredCode,
             )
         previousPlugin?.let { IrGenerationExtension.registerExtension(it) }
