@@ -240,6 +240,7 @@ fun registerSample(directory: String, name: String, runTask: String, checkTask: 
                 "komutant.timeoutSeconds",
                 "komutant.failFast",
                 "komutant.diffBase",
+                "komutant.diffScope",
                 "komutant.failOnSurvivors",
                 "komutant.selectRelevantTests",
                 "sample.kotlinVersion",

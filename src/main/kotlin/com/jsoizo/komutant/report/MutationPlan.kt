@@ -33,9 +33,9 @@ internal object MutationPlan {
         val plan =
             Plan(
                 schemaVersion = 1,
-                complete = diff?.files?.isEmpty() == true || targets.keys.containsAll(requestedTargets),
+                complete = diff?.changedLines?.isEmpty() == true || targets.keys.containsAll(requestedTargets),
                 requestedTargets = requestedTargets,
-                diff = diff?.let { ReportDiff(it.base, it.mergeBase) },
+                diff = diff?.toReport(),
                 targets = targets.mapValues { (_, target) -> target.toPlan() },
             )
         writeReportFile(output.resolve(FILE_NAME), json.encodeToString(plan) + "\n")

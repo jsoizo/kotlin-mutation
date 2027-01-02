@@ -7,7 +7,7 @@
   "properties": {
     "schemaVersion": { "type": "integer", "const": 1 },
     "complete": {
-      "description": "True if every requested target has a result, or if diff mode skipped the run because no Kotlin source file changed. Failed targets count as results.",
+      "description": "True if every requested target has a result, or if diff mode skipped the run because it found no changed Kotlin source lines or files. Failed targets count as results.",
       "type": "boolean"
     },
     "requestedTargets": {
@@ -16,16 +16,21 @@
       "items": { "type": "string" }
     },
     "diff": {
-      "description": "Present if komutant.diffBase limited the plan to changed files.",
+      "description": "Present if komutant.diffBase limited the plan to changed lines or files.",
       "type": "object",
       "properties": {
         "base": { "type": "string", "description": "The value of komutant.diffBase." },
-        "mergeBase": { "type": "string", "description": "Commit hash of the merge base with base." }
+        "mergeBase": { "type": "string", "description": "Commit hash of the merge base with base." },
+        "scope": {
+          "type": "string",
+          "enum": ["line", "file"],
+          "description": "The value of komutant.diffScope: line if only mutants on changed lines were selected, file if all mutants in changed files were. Missing in plans of releases that always selected whole files."
+        }
       },
       "required": ["base", "mergeBase"]
     },
     "targets": {
-      "description": "Results recorded so far by target name. Empty if diff mode found no changed Kotlin source files.",
+      "description": "Results recorded so far by target name. Empty if diff mode found no changed Kotlin source lines or files.",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/target" }
     }

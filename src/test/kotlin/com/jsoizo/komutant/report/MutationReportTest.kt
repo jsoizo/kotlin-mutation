@@ -1,6 +1,8 @@
 package com.jsoizo.komutant.report
 
 import com.jsoizo.komutant.MutationOperator
+import com.jsoizo.komutant.configuration.ChangedLines
+import com.jsoizo.komutant.configuration.DiffScope
 import com.jsoizo.komutant.configuration.MutationFilters
 import com.jsoizo.komutant.configuration.SourceDiff
 import com.jsoizo.komutant.contract.ManifestEntry
@@ -30,6 +32,8 @@ import org.junit.jupiter.api.io.TempDir
 
 class MutationReportTest {
     @TempDir lateinit var directory: File
+
+    private val logicChanges = ChangedLines(mapOf("Logic.kt" to listOf(1..1)))
 
     private val tests = mapOf(TestCase("Boundary", "equal", skipped = false) to 1)
 
@@ -92,7 +96,7 @@ class MutationReportTest {
                     includedFiles = listOf("**/<domain>/**", "a/"),
                     excludedFiles = listOf("**/generated/**"),
                 ),
-            diff = SourceDiff("origin/<main>", "1a2b3c", setOf("Logic.kt")),
+            diff = SourceDiff("origin/<main>", "1a2b3c", DiffScope.FILE, logicChanges),
         )
 
         val report = File(output, "report.json").readText()
@@ -109,7 +113,7 @@ class MutationReportTest {
                   "excludedCalls": ["log.*"],
                   "includedFiles": ["**/<domain>/**", "a/"],
                   "excludedFiles": ["**/generated/**"],
-                  "diff": {"base": "origin/<main>", "mergeBase": "1a2b3c"},
+                  "diff": {"base": "origin/<main>", "mergeBase": "1a2b3c", "scope": "file"},
                   "targets": {
                     "jvm": {
                       "baseline": {"status": "PASSED", "log": "jvm/baseline.log"},
@@ -379,22 +383,34 @@ class MutationReportTest {
                 MutantOutcome.NotReached,
             )
         val unavailable = TargetOutcome.ManifestUnavailable("No manifest.", "Gradle exited with 1", "build.log")
-        fun summary(files: Set<String>, vararg targets: TargetResult): String =
-            SourceDiff("main", "1a2b3c", files).summary(targets.toList())
+        fun summary(scope: DiffScope, changedLines: ChangedLines, vararg targets: TargetResult): String =
+            SourceDiff("main", "1a2b3c", scope, changedLines).summary(targets.toList())
         val range = "since 1a2b3c, the merge base with main"
 
         assertEquals(
             "No mutants were selected because no Kotlin source file of this module was added or modified $range.",
-            summary(emptySet()),
+            summary(DiffScope.FILE, ChangedLines(emptyMap())),
         )
-        val files = setOf("Logic.kt")
         assertEquals(
-            "No mutants were selected because the Kotlin source files added or modified $range have no mutants to run.",
-            summary(files, noMutants, noMutants),
+            "No mutants were selected because no line in a Kotlin source file of this module was changed $range.",
+            summary(DiffScope.LINE, ChangedLines(emptyMap())),
         )
-        val selected = "Selected only the mutants in Kotlin source files added or modified $range."
-        assertEquals(selected, summary(files, noMutants, noMutants.copy(mutants = listOf(mutant))))
-        assertEquals(selected, summary(files, noMutants, unavailable))
+        for ((scope, preposition, sources) in
+            listOf(
+                Triple(DiffScope.FILE, "in", "Kotlin source files added or modified"),
+                Triple(DiffScope.LINE, "on", "Kotlin source lines changed"),
+            )) {
+            assertEquals(
+                "No mutants were selected because the $sources $range have no mutants to run.",
+                summary(scope, logicChanges, noMutants, noMutants),
+            )
+            val selected = "Selected only the mutants $preposition $sources $range."
+            assertEquals(
+                selected,
+                summary(scope, logicChanges, noMutants, noMutants.copy(mutants = listOf(mutant))),
+            )
+            assertEquals(selected, summary(scope, logicChanges, noMutants, unavailable))
+        }
     }
 
     @Test
@@ -433,7 +449,7 @@ class MutationReportTest {
     fun doesNotSayThatNothingWasSelectedBeforeEveryTargetFinished() {
         val noMutants = manifestLoaded(BaselineResult.Passed("baseline.log", tests, emptySet()), emptyList())
         fun saysNothingWasSelected(requestedTargets: List<String>): Boolean {
-            val diff = SourceDiff("main", "1a2b3c", setOf("Logic.kt"))
+            val diff = SourceDiff("main", "1a2b3c", DiffScope.LINE, logicChanges)
             MutationReport.write(directory, directory, mapOf("jvm" to noMutants), requestedTargets, diff = diff)
             return "No mutants were selected" in File(directory, "report.html").readText()
         }
@@ -444,7 +460,7 @@ class MutationReportTest {
 
     @Test
     fun writesAReportWithoutTargetsIfNoFileChanged() {
-        val diff = SourceDiff("main", "1a2b3c", emptySet())
+        val diff = SourceDiff("main", "1a2b3c", DiffScope.LINE, ChangedLines(emptyMap()))
 
         MutationReport.write(directory, directory, emptyMap(), listOf("jvm", "macosArm64"), diff = diff)
 
@@ -453,7 +469,7 @@ class MutationReportTest {
                 """
                 {
                   "schemaVersion": 1, "complete": true, "requestedTargets": ["jvm", "macosArm64"],
-                  "diff": {"base": "main", "mergeBase": "1a2b3c"}, "targets": {}
+                  "diff": {"base": "main", "mergeBase": "1a2b3c", "scope": "line"}, "targets": {}
                 }
                 """,
             ),
@@ -480,7 +496,7 @@ class MutationReportTest {
                     MutationManifest(entries, skippedSources = emptyList()),
                     baseline,
                     Duration.ZERO,
-                    changedFiles = null,
+                    changedLines = null,
                 )
                 .describe("jvm")
         }

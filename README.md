@@ -256,7 +256,8 @@ komutant {
 | Flag | Purpose |
 | --- | --- |
 | `-Pkomutant.targets=<names>` | Override `platforms` with comma-separated target names (e.g. `jvm,macosArm64`). |
-| `-Pkomutant.diffBase=<ref>` | Mutate only entire Kotlin files added or modified since the merge base with `<ref>`, including uncommitted and untracked files. Fails if history to the merge base is missing; in GitHub Actions, set `fetch-depth: 0` on `actions/checkout`. |
+| `-Pkomutant.diffBase=<ref>` | Mutate only the Kotlin lines changed since the merge base with `<ref>`, including uncommitted and untracked files. Fails if history to the merge base is missing; in GitHub Actions, set `fetch-depth: 0` on `actions/checkout`. |
+| `-Pkomutant.diffScope=<line\|file>` | With `diffBase`, `line` (default) runs the mutants whose lines overlap a changed line, and `file` runs all mutants in added, modified, or renamed files. In `line` scope, the lines directly before and after deleted lines count as changed, all lines of a new file count, and a renamed file counts only its edited lines. |
 | `-Pkomutant.failFast=<true\|false>` | Override `failFast` for a single run. |
 | `-Pkomutant.failOnSurvivors=<true\|false>` | Override `failOnSurvivors` for a single run. |
 | `-Pkomutant.baselineTimeoutSeconds=<sec>` | Override the baseline timeout (default: `900`). |

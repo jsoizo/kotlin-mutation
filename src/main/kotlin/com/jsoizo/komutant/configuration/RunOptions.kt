@@ -13,6 +13,7 @@ private const val FAIL_FAST_PROPERTY = "komutant.failFast"
 private const val FAIL_ON_SURVIVORS_PROPERTY = "komutant.failOnSurvivors"
 private const val SELECT_RELEVANT_TESTS_PROPERTY = "komutant.selectRelevantTests"
 internal const val DIFF_BASE_PROPERTY = "komutant.diffBase"
+private const val DIFF_SCOPE_PROPERTY = "komutant.diffScope"
 private const val POSITIVE_SECONDS = "Use a positive number of seconds."
 
 internal data class RunOptions(
@@ -22,6 +23,7 @@ internal data class RunOptions(
     val failOnSurvivors: Boolean,
     val selectRelevantTests: Boolean,
     val diffBase: String?,
+    val diffScope: DiffScope,
 )
 
 internal data class RunPolicy(
@@ -50,6 +52,11 @@ internal class GradleProperties(val commandLineNames: Set<String>, val find: (St
     fun boolean(name: String): Boolean? =
         find(name)?.let {
             it.toBooleanStrictOrNull() ?: invalid(name, "Use true or false.")
+        }
+
+    fun diffScope(): DiffScope? =
+        find(DIFF_SCOPE_PROPERTY)?.let { value ->
+            DiffScope.entries.find { it.id == value } ?: invalid(DIFF_SCOPE_PROPERTY, "Use line or file.")
         }
 
     fun invalid(name: String, expected: String): Nothing =
@@ -100,6 +107,7 @@ internal fun runOptions(host: HostTargets, buildScript: BuildScriptOptions, prop
             FAIL_FAST_PROPERTY,
             FAIL_ON_SURVIVORS_PROPERTY,
             DIFF_BASE_PROPERTY,
+            DIFF_SCOPE_PROPERTY,
             SELECT_RELEVANT_TESTS_PROPERTY,
         )
     val unknown = properties.commandLineNames.filter { it.startsWith("komutant.") } - known
@@ -157,5 +165,6 @@ internal fun runOptions(host: HostTargets, buildScript: BuildScriptOptions, prop
         failOnSurvivors = properties.boolean(FAIL_ON_SURVIVORS_PROPERTY) ?: buildScript.failOnSurvivors,
         selectRelevantTests = properties.boolean(SELECT_RELEVANT_TESTS_PROPERTY) ?: buildScript.selectRelevantTests,
         diffBase = properties.find(DIFF_BASE_PROPERTY),
+        diffScope = properties.diffScope() ?: DiffScope.LINE,
     )
 }

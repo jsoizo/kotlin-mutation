@@ -1,6 +1,8 @@
 package com.jsoizo.komutant.report
 
 import com.jsoizo.komutant.MutationOperator
+import com.jsoizo.komutant.configuration.ChangedLines
+import com.jsoizo.komutant.configuration.DiffScope
 import com.jsoizo.komutant.configuration.MutationFilters
 import com.jsoizo.komutant.configuration.SourceDiff
 import com.jsoizo.komutant.contract.Mutation
@@ -88,7 +90,7 @@ class ReportSchemaTest {
                     includedFiles = listOf("a/"),
                     excludedFiles = listOf("b/"),
                 ),
-            diff = SourceDiff("main", "1a2b3c", setOf("Logic.kt")),
+            diff = SourceDiff("main", "1a2b3c", DiffScope.LINE, ChangedLines(mapOf("Logic.kt" to listOf(1..1)))),
         )
 
         val reportText = File(directory, "report.json").readText()

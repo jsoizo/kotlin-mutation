@@ -741,14 +741,20 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             val diffOutput = project.resolve("shared/build/komutant")
             val diffOptions =
                 listOf("-Pkomutant.targets=jvm", "-Pkomutant.diffBase=base", "-Pintegration.scenario=serialization")
-            val expectedDiff = Diff(base = "base", mergeBase = mergeBase)
-            fun verifyDiff(case: String, summary: String, expectedStatuses: Map<Pair<String, String>, MutantStatus>?) {
+            val expectedLineDiff = Diff(base = "base", mergeBase = mergeBase, scope = "line")
+            fun verifyDiff(
+                case: String,
+                summary: String,
+                expectedStatuses: Map<Pair<String, String>, MutantStatus>?,
+                scopeOption: List<String> = emptyList(),
+                expectedDiff: Diff = expectedLineDiff,
+            ) {
                 val log = fixture.resolve("build/diff-$case.log")
                 val exitCode =
                     runFixture(
                         ":shared:testMutant",
                         log,
-                        diffOptions,
+                        diffOptions + scopeOption,
                         project,
                         mapOf("GIT_DIR" to project.resolve(".git").path),
                     )
@@ -774,7 +780,11 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
                 requireOutcome(actual == expected) { "Expected $expected, got $actual. See $diffReport." }
             }
 
-            verifyDiff("no-change", "No mutants were selected because no Kotlin source file", expectedStatuses = null)
+            verifyDiff(
+                "no-change",
+                "No mutants were selected because no line in a Kotlin source file",
+                expectedStatuses = null,
+            )
             val planLog = fixture.resolve("build/diff-plan-no-change.log")
             val planExit =
                 runFixture(
@@ -787,24 +797,32 @@ tasks.register<CheckGradleIntegration>("checkGradleIntegration") {
             val planFile = diffOutput.resolve("plan.json")
             check(planExit == 0 && planFile.isFile) { "Expected a plan for an unchanged diff. See $planLog." }
             val plan = readPlan(planFile)
-            check(plan.complete && plan.targets.isEmpty() && plan.diff == expectedDiff) {
+            check(plan.complete && plan.targets.isEmpty() && plan.diff == expectedLineDiff) {
                 "Expected a complete plan with no targets for an unchanged diff. See $planFile."
             }
             check(!diffOutput.resolve("jvm").exists() && !diffOutput.resolve("work").exists()) {
-                "Expected no worker build without a changed file. See $diffOutput."
+                "Expected no worker build without a changed line. See $diffOutput."
             }
 
             val order = "src/serialization/kotlin/Order.kt"
-            project.resolve("shared/$order").appendText("// Changed\n")
+            val orderSource = project.resolve("shared/$order")
+            val orderMutants = mapOf(("quantity > 0" to order) to KILLED, ("require(quantity > 0)" to order) to KILLED)
+            orderSource.appendText("// Changed\n")
+            project.resolve("shared/src/jvmTest/kotlin/LimitsTest.kt").appendText("// Changed\n")
+            verifyDiff("other-line", "No mutants were selected because the Kotlin source lines changed", emptyMap())
             verifyDiff(
-                "changed-source",
+                "file-scope",
                 "Selected only the mutants in Kotlin source files",
-                mapOf(("quantity > 0" to order) to KILLED, ("require(quantity > 0)" to order) to KILLED),
+                orderMutants,
+                listOf("-Pkomutant.diffScope=file"),
+                expectedLineDiff.copy(scope = "file"),
             )
             git("checkout", "-q", ".")
 
-            project.resolve("shared/src/jvmTest/kotlin/LimitsTest.kt").appendText("// Changed\n")
-            verifyDiff("changed-test", "No mutants were selected because the Kotlin source files", emptyMap())
+            orderSource.writeText(
+                orderSource.readText().replace("require(quantity > 0)", "require(quantity > 0) // Changed"),
+            )
+            verifyDiff("changed-line", "Selected only the mutants on Kotlin source lines changed", orderMutants)
         }
 
         if (requested == null || requested == "test-tasks") {

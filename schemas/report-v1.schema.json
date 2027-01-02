@@ -11,7 +11,7 @@
       "const": 1
     },
     "complete": {
-      "description": "True if every requested target has a result, or if diff mode skipped the run because no Kotlin source file changed. Failed targets count as results.",
+      "description": "True if every requested target has a result, or if diff mode skipped the run because it found no changed Kotlin source lines or files. Failed targets count as results.",
       "type": "boolean"
     },
     "requestedTargets": {
@@ -50,11 +50,11 @@
       "items": { "type": "string" }
     },
     "diff": {
-      "description": "Present if komutant.diffBase limited the run to changed files.",
+      "description": "Present if komutant.diffBase limited the run to changed lines or files.",
       "$ref": "#/$defs/diff"
     },
     "targets": {
-      "description": "Results recorded so far by target name, such as jvm. Empty if komutant.diffBase was set and no Kotlin file changed.",
+      "description": "Results recorded so far by target name, such as jvm. Empty if komutant.diffBase was set and no Kotlin source line or file in its scope changed.",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/target" }
     }
@@ -71,6 +71,11 @@
         "mergeBase": {
           "description": "Commit hash of the merge base with base.",
           "type": "string"
+        },
+        "scope": {
+          "description": "The value of komutant.diffScope: line if only mutants on changed lines were selected, file if all mutants in changed files were. Missing in reports of releases that always selected whole files.",
+          "type": "string",
+          "enum": ["line", "file"]
         }
       },
       "required": ["base", "mergeBase"]

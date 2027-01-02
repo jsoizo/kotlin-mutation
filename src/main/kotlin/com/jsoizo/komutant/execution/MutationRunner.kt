@@ -1,5 +1,6 @@
 package com.jsoizo.komutant.execution
 
+import com.jsoizo.komutant.configuration.ChangedLines
 import com.jsoizo.komutant.configuration.RunPolicy
 import com.jsoizo.komutant.contract.MutationManifest
 import com.jsoizo.komutant.protocol.BUILD_TASK
@@ -52,7 +53,7 @@ internal class MutationRunner(
     instrumentedBuild: File,
     private val output: File,
     private val policy: RunPolicy,
-    private val changedFiles: Set<String>?,
+    private val changedLines: ChangedLines?,
     private val warn: (String) -> Unit = Logging.getLogger(MutationRunner::class.java)::warn,
 ) {
     private val settings = gradleCommand.settings
@@ -73,14 +74,14 @@ internal class MutationRunner(
         return when (val file = readManifest(files.manifest)) {
             is ManifestFile.Invalid -> TargetOutcome.ManifestUnavailable(file.summary, file.cause, reportPath(log))
             is ManifestFile.Valid -> {
-                file.manifest.skippedMutationsWarning(target, changedFiles)?.let(warn)
+                file.manifest.skippedMutationsWarning(target, changedLines)?.let(warn)
                 val (baseline, duration) =
                     measureTimedValue {
                         runBaseline(file.manifest, "baseline", recording)
                     }
                 when (baseline) {
-                    is BaselineResult.Passed -> TargetPlan.Executable(file.manifest, baseline, duration, changedFiles)
-                    is BaselineResult.Failed -> TargetPlan.BaselineFailed(file.manifest, baseline, changedFiles)
+                    is BaselineResult.Passed -> TargetPlan.Executable(file.manifest, baseline, duration, changedLines)
+                    is BaselineResult.Failed -> TargetPlan.BaselineFailed(file.manifest, baseline, changedLines)
                 }
             }
         }

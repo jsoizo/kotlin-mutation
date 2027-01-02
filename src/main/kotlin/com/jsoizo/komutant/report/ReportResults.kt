@@ -1,5 +1,6 @@
 package com.jsoizo.komutant.report
 
+import com.jsoizo.komutant.configuration.SourceDiff
 import com.jsoizo.komutant.contract.MutatorName
 import com.jsoizo.komutant.result.BaselineResult
 import com.jsoizo.komutant.result.MutantOutcome
@@ -46,7 +47,7 @@ internal data class Report(
     val targets: Map<String, ReportTarget>,
 )
 
-@Serializable internal data class ReportDiff(val base: String, val mergeBase: String)
+@Serializable internal data class ReportDiff(val base: String, val mergeBase: String, val scope: String? = null)
 
 @Serializable(with = ReportTargetSerializer::class)
 internal sealed interface ReportTarget {
@@ -110,6 +111,8 @@ internal data class ReportMutant(
     val log: String? = null,
     val failedTests: List<String>? = null,
 )
+
+internal fun SourceDiff.toReport(): ReportDiff = ReportDiff(base, mergeBase, scope.id)
 
 internal fun TargetResult.toReport(): ReportTarget =
     when (this) {

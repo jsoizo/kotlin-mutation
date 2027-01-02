@@ -1,5 +1,6 @@
 package com.jsoizo.komutant.result
 
+import com.jsoizo.komutant.configuration.ChangedLines
 import com.jsoizo.komutant.contract.MutationManifest
 import com.jsoizo.komutant.contract.SkippedMutation
 import java.io.File
@@ -37,10 +38,10 @@ class ManifestFileTest {
 
     @Test
     fun namesTheFirstPlacesWithSkippedMutations() {
-        fun warning(count: Int, changedFiles: Set<String>? = null): String? {
+        fun warning(count: Int, changedLines: ChangedLines? = null): String? {
             val skipped = List(count) { SkippedMutation("Logic.kt", it + 1, 5) } + SkippedMutation("Price.kt", 1, 1)
             return MutationManifest(emptyList(), skippedSources = emptyList(), skippedMutations = skipped)
-                .skippedMutationsWarning("jvm", changedFiles)
+                .skippedMutationsWarning("jvm", changedLines)
         }
         val reason =
             "jvm skipped some mutations, because Komutant does not recognize how `?.`, `?:`, `&&`, or `||` was compiled there: "
@@ -48,8 +49,8 @@ class ManifestFileTest {
 
         assertEquals(reason + "Logic.kt:1:5, Price.kt:1:1", warning(1))
         assertEquals("$reason$firstTen, and 2 more", warning(11))
-        assertEquals(reason + firstTen, warning(10, changedFiles = setOf("Logic.kt")))
-        assertEquals(null, warning(10, changedFiles = setOf("Audit.kt")))
+        assertEquals(reason + firstTen, warning(10, ChangedLines(mapOf("Logic.kt" to listOf(1..10)))))
+        assertEquals(null, warning(10, ChangedLines(mapOf("Audit.kt" to listOf(1..10)))))
     }
 
     @Test

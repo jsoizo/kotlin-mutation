@@ -25,7 +25,7 @@ internal object MutationReport {
         filters: MutationFilters = MutationFilters(),
         diff: SourceDiff? = null,
     ) {
-        val missingTargets = if (diff?.files?.isEmpty() == true) emptyList() else requestedTargets - targets.keys
+        val missingTargets = if (diff?.changedLines?.isEmpty() == true) emptyList() else requestedTargets - targets.keys
         val filterLabels =
             mapOf(
                 "Included files" to filters.includedFiles,
@@ -46,7 +46,7 @@ internal object MutationReport {
                 excludedCalls = filters.excludedCalls,
                 includedFiles = filters.includedFiles,
                 excludedFiles = filters.excludedFiles,
-                diff = diff?.let { ReportDiff(it.base, it.mergeBase) },
+                diff = diff?.toReport(),
                 targets = targets.mapValues { (_, target) -> target.toReport() },
             )
         val (jsonFile, htmlFile) = files(output)

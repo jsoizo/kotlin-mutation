@@ -1,5 +1,6 @@
 package com.jsoizo.komutant.result
 
+import com.jsoizo.komutant.configuration.ChangedLines
 import com.jsoizo.komutant.contract.Mutation
 import com.jsoizo.komutant.contract.MutationManifest
 import kotlin.time.Duration
@@ -165,9 +166,9 @@ internal sealed interface TargetPlan : TargetOutcome {
         override val manifest: MutationManifest,
         override val baseline: BaselineResult.Passed,
         val baselineDuration: Duration,
-        val changedFiles: Set<String>?,
+        val changedLines: ChangedLines?,
     ) : ManifestLoaded {
-        override val mutations = manifest.mutationsIn(changedFiles)
+        override val mutations = manifest.mutationsIn(changedLines)
         val mutationsToRun = mutations.filterKeys { it in baseline.hits }
         val testTimes
             get() = baseline.testTimes
@@ -179,9 +180,9 @@ internal sealed interface TargetPlan : TargetOutcome {
     data class BaselineFailed(
         override val manifest: MutationManifest,
         override val baseline: BaselineResult.Failed,
-        val changedFiles: Set<String>?,
+        val changedLines: ChangedLines?,
     ) : ManifestLoaded {
-        override val mutations = manifest.mutationsIn(changedFiles)
+        override val mutations = manifest.mutationsIn(changedLines)
         override val failed
             get() = true
 
@@ -198,10 +199,10 @@ internal sealed interface TargetPlan : TargetOutcome {
     }
 }
 
-private fun MutationManifest.mutationsIn(changedFiles: Set<String>?): Map<Int, Mutation> =
+private fun MutationManifest.mutationsIn(changedLines: ChangedLines?): Map<Int, Mutation> =
     mutations
         .associateTo(sortedMapOf()) { it.id to it.mutation }
-        .filterValues { changedFiles == null || it.file in changedFiles }
+        .filterValues { changedLines == null || changedLines.overlap(it.file, it.line..it.endLine) }
 
 internal fun TargetPlan.Executable.mutantsByFile(): Map<String, Int> =
     mutationsToRun.values

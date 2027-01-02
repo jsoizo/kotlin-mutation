@@ -166,8 +166,8 @@ public class MutationPlugin : Plugin<Project> {
             )
         }
         val requestedTargets = options.targets.map { it.name }
-        val diff = options.diffBase?.let { sourceDiff(project, it) }
-        if (diff != null && diff.files.isEmpty()) {
+        val diff = options.diffBase?.let { sourceDiff(project, it, options.diffScope) }
+        if (diff != null && diff.changedLines.isEmpty()) {
             save(emptyMap(), requestedTargets, filters, diff)
             project.logger.lifecycle(diff.summary(emptyList()))
             return emptyList()
@@ -195,7 +195,7 @@ public class MutationPlugin : Plugin<Project> {
                         instrumentedBuild = output.resolve("work"),
                         output = logs,
                         options.policy,
-                        diff?.files,
+                        diff?.changedLines,
                     )
                 val outcome = evaluate(runner)
                 describe(target, outcome).forEach { project.logger.lifecycle(it) }

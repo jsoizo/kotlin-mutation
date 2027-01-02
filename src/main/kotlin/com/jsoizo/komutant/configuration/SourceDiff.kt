@@ -1,19 +1,63 @@
 package com.jsoizo.komutant.configuration
 
+import java.io.File
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.process.ExecOutput
 
-internal data class SourceDiff(val base: String, val mergeBase: String, val files: Set<String>)
+internal enum class DiffScope(val id: String) {
+    LINE("line"),
+    FILE("file"),
+}
 
-internal fun sourceDiff(project: Project, base: String): SourceDiff {
+internal data class SourceDiff(
+    val base: String,
+    val mergeBase: String,
+    val scope: DiffScope,
+    val changedLines: ChangedLines,
+)
+
+// --relative would hide the old path of a file that moved from another module
+private val LINE_DIFF =
+    arrayOf(
+        "-c",
+        "core.quotePath=false",
+        "-c",
+        "diff.relative=false",
+        "diff",
+        "--unified=0",
+        "--inter-hunk-context=0",
+        "--find-renames",
+        "-l1000",
+        "--diff-algorithm=default",
+        "--indent-heuristic",
+        "--diff-filter=d",
+        "--text",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--no-prefix",
+    )
+private const val KOTLIN_FILES = ":(top)*.kt"
+
+internal fun sourceDiff(project: Project, base: String, scope: DiffScope): SourceDiff {
     fun git(vararg arguments: String): ExecOutput =
         project.providers.exec { spec ->
             spec.workingDir = project.projectDir
             spec.commandLine("git", *arguments)
             // Git sets GIT_DIR in the hooks of a linked worktree and would then take the module for the root of the
-            // worktree
-            spec.environment = spec.environment - setOf("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+            // worktree. GIT_DIFF_OPTS overrides --unified, and the others turn off the wildcard in KOTLIN_FILES.
+            spec.environment =
+                spec.environment -
+                    setOf(
+                        "GIT_DIR",
+                        "GIT_WORK_TREE",
+                        "GIT_INDEX_FILE",
+                        "GIT_DIFF_OPTS",
+                        "GIT_LITERAL_PATHSPECS",
+                        "GIT_GLOB_PATHSPECS",
+                        "GIT_NOGLOB_PATHSPECS",
+                    )
             spec.isIgnoreExitValue = true
         }
 
@@ -31,15 +75,34 @@ internal fun sourceDiff(project: Project, base: String): SourceDiff {
     val search = git("merge-base", "--end-of-options", "HEAD", base)
     if (search.result.get().exitValue == 1) fail("HEAD and $base have no merge base.")
     val mergeBase = search.textOrFail().trim()
-    val changed =
-        git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--relative", mergeBase).textOrFail()
-    val untracked = git("ls-files", "-z", "--others", "--exclude-standard").textOrFail()
     // The manifest has canonical paths, while Git can keep the old case of a renamed file on macOS
     val root = project.projectDir.canonicalFile
-    val files =
-        (changed + untracked)
+
+    fun wholeFiles(paths: ExecOutput): List<Pair<File, IntRange>> =
+        paths
+            .textOrFail()
             .split('\u0000')
             .filter { it.endsWith(".kt") }
-            .map { root.resolve(it).canonicalFile.relativeTo(root).invariantSeparatorsPath }
-    return SourceDiff(base, mergeBase, files.toSet())
+            .map { root.resolve(it).canonicalFile to WHOLE_FILE }
+
+    val tracked =
+        when (scope) {
+            DiffScope.FILE ->
+                wholeFiles(
+                    git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--relative", mergeBase),
+                )
+            DiffScope.LINE -> {
+                val repository = File(git("rev-parse", "--show-toplevel").textOrFail().removeSuffix("\n"))
+                changedLinesByPath(git(*LINE_DIFF, mergeBase, "--", KOTLIN_FILES).textOrFail())
+                    .map { (path, lines) -> repository.resolve(path).canonicalFile to lines }
+                    .filter { (file) -> file.startsWith(root) }
+            }
+        }
+    val untracked = wholeFiles(git("ls-files", "-z", "--others", "--exclude-standard"))
+    val rangesByFile =
+        (tracked + untracked).groupBy(
+            { (file) -> file.relativeTo(root).invariantSeparatorsPath },
+            { (_, lines) -> lines },
+        )
+    return SourceDiff(base, mergeBase, scope, ChangedLines(rangesByFile))
 }

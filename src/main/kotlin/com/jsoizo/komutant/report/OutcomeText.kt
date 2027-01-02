@@ -1,5 +1,6 @@
 package com.jsoizo.komutant.report
 
+import com.jsoizo.komutant.configuration.DiffScope
 import com.jsoizo.komutant.configuration.SourceDiff
 import com.jsoizo.komutant.result.TargetOutcome
 import com.jsoizo.komutant.result.TargetPlan
@@ -47,11 +48,18 @@ internal fun Collection<TargetOutcome>.unmatchedIncludesWarning(): String? = map
 
 internal fun SourceDiff.summary(targets: Collection<TargetOutcome>, complete: Boolean = true): String {
     val range = "since $mergeBase, the merge base with $base"
+    val (nothing, changedSources) =
+        when (scope) {
+            DiffScope.LINE ->
+                "no line in a Kotlin source file of this module was changed" to "Kotlin source lines changed"
+            DiffScope.FILE ->
+                "no Kotlin source file of this module was added or modified" to "Kotlin source files added or modified"
+        }
     return when {
-        files.isEmpty() ->
-            "No mutants were selected because no Kotlin source file of this module was added or modified $range."
+        changedLines.isEmpty() -> "No mutants were selected because $nothing $range."
         complete && targets.all { it is TargetOutcome.ManifestLoaded && !it.hasMutants } ->
-            "No mutants were selected because the Kotlin source files added or modified $range have no mutants to run."
-        else -> "Selected only the mutants in Kotlin source files added or modified $range."
+            "No mutants were selected because the $changedSources $range have no mutants to run."
+        scope == DiffScope.LINE -> "Selected only the mutants on $changedSources $range."
+        else -> "Selected only the mutants in $changedSources $range."
     }
 }

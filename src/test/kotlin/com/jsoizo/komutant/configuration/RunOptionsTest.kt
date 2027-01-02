@@ -21,6 +21,7 @@ class RunOptionsTest {
                 RunPolicy(baselineTimeoutSeconds = 1200, fixedMutantTimeoutSeconds = 60, failFast = false),
                 failOnSurvivors = true,
                 diffBase = "origin/main",
+                diffScope = DiffScope.FILE,
                 selectRelevantTests = true,
             ),
             options(
@@ -29,6 +30,7 @@ class RunOptionsTest {
                 "komutant.timeoutSeconds" to "60",
                 "komutant.failFast" to "false",
                 "komutant.diffBase" to "origin/main",
+                "komutant.diffScope" to "file",
                 "komutant.failOnSurvivors" to "true",
                 "komutant.selectRelevantTests" to "true",
             ),
@@ -40,6 +42,7 @@ class RunOptionsTest {
                 RunPolicy(baselineTimeoutSeconds = 300, fixedMutantTimeoutSeconds = null, failFast = true),
                 failOnSurvivors = false,
                 diffBase = null,
+                diffScope = DiffScope.LINE,
                 selectRelevantTests = false,
             ),
             options("sample" to "1"),
@@ -120,10 +123,11 @@ class RunOptionsTest {
                     "Invalid value for -Pkomutant.failOnSurvivors: yes. Use true or false.",
                 ("komutant.selectRelevantTests" to "yes") to
                     "Invalid value for -Pkomutant.selectRelevantTests: yes. Use true or false.",
+                ("komutant.diffScope" to "lines") to "Invalid value for -Pkomutant.diffScope: lines. Use line or file.",
                 ("komutant.target" to "desktop") to
                     "Unknown options: [komutant.target]. " +
                         "Available options: [komutant.targets, komutant.baselineTimeoutSeconds, komutant.timeoutSeconds, komutant.failFast, " +
-                        "komutant.failOnSurvivors, komutant.diffBase, komutant.selectRelevantTests]",
+                        "komutant.failOnSurvivors, komutant.diffBase, komutant.diffScope, komutant.selectRelevantTests]",
             )
         for ((option, message) in cases) {
             assertEquals(message, assertFailsWith<GradleException> { options(option) }.message)

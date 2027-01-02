@@ -97,4 +97,4 @@ data class Baseline(
 
 @Serializable data class TestTime(val test: String, val milliseconds: Long)
 
-@Serializable data class Diff(val base: String, val mergeBase: String)
+@Serializable data class Diff(val base: String, val mergeBase: String, val scope: String? = null)

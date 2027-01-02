@@ -1,8 +1,10 @@
 package com.jsoizo.komutant.execution
 
+import com.jsoizo.komutant.configuration.ChangedLines
 import com.jsoizo.komutant.configuration.MutationFilters
 import com.jsoizo.komutant.configuration.MutationTarget
 import com.jsoizo.komutant.configuration.RunPolicy
+import com.jsoizo.komutant.configuration.WHOLE_FILE
 import com.jsoizo.komutant.process.ACTIVE_ID_ENV
 import com.jsoizo.komutant.process.HITS_ENV
 import com.jsoizo.komutant.protocol.BaselineRecording
@@ -172,7 +174,8 @@ class MutationRunnerTest {
 
     @Test
     fun runsOnlyMutantsInChangedFilesButKeepsTheHitsOfOthers() {
-        val result = runTarget(build = "twoFiles", second = "fail", changedFiles = setOf("Logic.kt", "Unrelated.kt"))
+        val result =
+            runTarget(build = "twoFiles", second = "fail", changedLines = wholeFiles("Logic.kt", "Unrelated.kt"))
         val report = result.loadedReport()
 
         assertEquals(BaselineStatus.PASSED, report.baseline.status)
@@ -185,10 +188,28 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun plansTheCoveredMutantsWithoutTestingThem() {
-        for ((changedFiles, covered) in listOf(null to listOf(1, 2), setOf("Logic.kt") to listOf(2))) {
+    fun plansAndRunsOnlyMutantsThatOverlapTheChangedLines() {
+        for ((changed, selected) in
+            listOf(1..1 to listOf(1, 2), 2..2 to listOf(2), 2..3 to listOf(2, 3), 4..9 to emptyList())) {
+            val changedLines = lines("Logic.kt", changed)
             directory.resolve("invocations.txt").delete()
-            val runner = runner(listOf("twoFiles", "pass", "fail", "fail", "pass"), changedFiles = changedFiles)
+            val plan =
+                assertIs<TargetPlan.Executable>(
+                    runner(listOf("ok", "pass", "fail", "fail", "pass"), changedLines = changedLines).plan(),
+                )
+            assertEquals(selected, plan.mutations.keys.toList(), "$changed")
+
+            directory.resolve("invocations.txt").delete()
+            val report = runTarget(second = "fail", changedLines = changedLines).loadedReport()
+            assertEquals(selected, report.mutants.map { it.id }, "$changed")
+        }
+    }
+
+    @Test
+    fun plansTheCoveredMutantsWithoutTestingThem() {
+        for ((changedLines, covered) in listOf(null to listOf(1, 2), wholeFiles("Logic.kt") to listOf(2))) {
+            directory.resolve("invocations.txt").delete()
+            val runner = runner(listOf("twoFiles", "pass", "fail", "fail", "pass"), changedLines = changedLines)
 
             val plan = assertIs<TargetPlan.Executable>(runner.plan())
 
@@ -232,30 +253,31 @@ class MutationRunnerTest {
     }
 
     @Test
-    fun warnsOnceAboutSkippedMutationsInTheChangedFiles() {
-        fun warnings(changedFiles: Set<String>?, run: (MutationRunner) -> Unit): List<String> {
+    fun warnsOnceAboutSkippedMutationsOnTheChangedLines() {
+        fun warnings(changedLines: ChangedLines?, run: (MutationRunner) -> Unit): List<String> {
             directory.resolve("invocations.txt").delete()
             return buildList {
                 run(
                     runner(
                         listOf("skippedMutation", "pass", "pass", "pass", "pass"),
-                        changedFiles = changedFiles,
+                        changedLines = changedLines,
                         warn = ::add,
                     ),
                 )
             }
         }
 
-        assertTrue(warnings(changedFiles = null) { it.run() }.single().endsWith(": Logic.kt:3:9"))
-        assertTrue(warnings(changedFiles = setOf("Logic.kt")) { it.plan() }.single().endsWith(": Logic.kt:3:9"))
-        assertEquals(emptyList(), warnings(changedFiles = setOf("Price.kt")) { it.plan() })
+        assertTrue(warnings(changedLines = null) { it.run() }.single().endsWith(": Logic.kt:3:9"))
+        assertTrue(warnings(lines("Logic.kt", 3..3)) { it.plan() }.single().endsWith(": Logic.kt:3:9"))
+        assertEquals(emptyList(), warnings(lines("Logic.kt", 1..2)) { it.plan() })
+        assertEquals(emptyList(), warnings(wholeFiles("Price.kt")) { it.plan() })
     }
 
     @Test
     fun runsTheBaselineEvenIfNoChangedFileHasMutants() {
         for ((baseline, failed) in listOf("pass" to false, "fail" to true)) {
             directory.resolve("invocations.txt").delete()
-            val result = runTarget(baseline = baseline, changedFiles = setOf("Unrelated.kt"))
+            val result = runTarget(baseline = baseline, changedLines = wholeFiles("Unrelated.kt"))
 
             assertEquals(emptyList(), result.toReport().mutants, baseline)
             assertEquals(listOf("build", "0"), invocations(), baseline)
@@ -586,7 +608,7 @@ class MutationRunnerTest {
                     instrumentedBuild = directory,
                     output = directory.resolve("output"),
                     RunPolicy(baselineTimeoutSeconds = 10, fixedMutantTimeoutSeconds = null, failFast = false),
-                    changedFiles = null,
+                    changedLines = null,
                 )
                 .run()
 
@@ -684,9 +706,9 @@ class MutationRunnerTest {
         baselineTimeout: Int = 10,
         timeout: Int? = 10,
         failFast: Boolean = false,
-        changedFiles: Set<String>? = null,
+        changedLines: ChangedLines? = null,
     ): TargetResult =
-        runner(listOf(build, baseline, first, second, finalBaseline), baselineTimeout, timeout, failFast, changedFiles)
+        runner(listOf(build, baseline, first, second, finalBaseline), baselineTimeout, timeout, failFast, changedLines)
             .run()
 
     private fun runner(
@@ -694,7 +716,7 @@ class MutationRunnerTest {
         baselineTimeout: Int = 10,
         timeout: Int? = 10,
         failFast: Boolean = false,
-        changedFiles: Set<String>? = null,
+        changedLines: ChangedLines? = null,
         selectRelevantTests: Boolean = false,
         warn: (String) -> Unit = {},
     ): MutationRunner {
@@ -707,10 +729,14 @@ class MutationRunnerTest {
             instrumentedBuild = directory,
             output = directory.resolve("output"),
             RunPolicy(baselineTimeout, timeout, failFast),
-            changedFiles,
+            changedLines,
             warn,
         )
     }
+
+    private fun lines(file: String, lines: IntRange) = ChangedLines(mapOf(file to listOf(lines)))
+
+    private fun wholeFiles(vararg files: String) = ChangedLines(files.associateWith { listOf(WHOLE_FILE) })
 
     private fun workerSettings(selectRelevantTests: Boolean) =
         WorkerSettings(":shared", MutationTarget.Jvm("jvm", "jvmTest"), MutationFilters(), selectRelevantTests)

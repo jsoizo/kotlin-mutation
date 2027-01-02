@@ -1,5 +1,7 @@
 package com.jsoizo.komutant.report
 
+import com.jsoizo.komutant.configuration.ChangedLines
+import com.jsoizo.komutant.configuration.DiffScope
 import com.jsoizo.komutant.configuration.SourceDiff
 import com.jsoizo.komutant.contract.ManifestEntry
 import com.jsoizo.komutant.contract.Mutation
@@ -49,19 +51,19 @@ class PlanSchemaTest {
                             listOf(TestTime("LogicTest.boundary", 42)),
                         ),
                         Duration.ZERO,
-                        changedFiles = null,
+                        changedLines = null,
                     ),
                 "failed" to
                     TargetPlan.BaselineFailed(
                         manifest,
                         BaselineResult.Error(Reason.NoExecutedTests, "failed/baseline.log"),
-                        changedFiles = null,
+                        changedLines = null,
                     ),
                 "timedOut" to
                     TargetPlan.BaselineFailed(
                         manifest,
                         BaselineResult.Timeout("timedOut/baseline.log", 900),
-                        changedFiles = null,
+                        changedLines = null,
                     ),
                 "unavailable" to
                     TargetOutcome.ManifestUnavailable("No manifest.", "Gradle exited with 1", "unavailable/build.log"),
@@ -71,7 +73,7 @@ class PlanSchemaTest {
             directory,
             targets,
             targets.keys.toList(),
-            diff = SourceDiff("main", "1a2b3c", setOf("Logic.kt")),
+            diff = SourceDiff("main", "1a2b3c", DiffScope.LINE, ChangedLines(mapOf("Logic.kt" to listOf(1..1)))),
         )
 
         val plan = Json.parseToJsonElement(directory.resolve("plan.json").readText())
@@ -82,7 +84,7 @@ class PlanSchemaTest {
               "schemaVersion": 1,
               "complete": true,
               "requestedTargets": ["passed", "failed", "timedOut", "unavailable"],
-              "diff": {"base": "main", "mergeBase": "1a2b3c"},
+              "diff": {"base": "main", "mergeBase": "1a2b3c", "scope": "line"},
               "targets": {
                 "passed": {
                   "baseline": {"status": "PASSED", "log": "plan/passed/baseline.log"},
