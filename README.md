@@ -222,6 +222,20 @@ komutant {
 - **`selectRelevantTests`:** Off by default. Tries the test classes or specs attributed to each mutant by Kotlin IR scope instrumentation on all supported targets. Use it for suites whose classes or specs can run independently, because shared state, fixtures, or execution order can change outcomes when tests are omitted. Every scope open on any thread counts as an owner, so parallel or suspended tests can expand the selection. Komutant falls back to the full suite when attribution is missing, ambiguous, or inconclusive; see [how mutants are tested](docs/mutations.md#how-mutants-are-tested) for the verification and timeout rules.
 - **`failOnSurvivors`:** Off by default. Fails `testMutant` after writing both reports if any selected target reports a `SURVIVED` mutant.
 
+### Suppress mutants on a line
+
+To silence an equivalent or intentionally untested mutant, put a comment before its line:
+
+```kotlin
+// komutant: disable-next-line
+if (cache.size > SOFT_LIMIT) cache.trim()
+
+// komutant: disable-next-line boundary, arithmetic
+val expired = now - createdAt >= ttl
+```
+
+The comment suppresses the mutants that start on the next line with code: all of them, or only those of the listed [mutation operators](docs/mutations.md#mutation-operators-at-a-glance). `planMutant`, `testMutant`, `report.json`, and `plan.json` show how many mutants were suppressed. An unknown mutation operator ID or other text after `// komutant:` fails both tasks. See [suppression comments](docs/mutations.md#suppression-comments) for the rules.
+
 ### Choose a test task
 
 Set `testTasks` to run a different suite or a different set of tests for a target. For example, in a Kotlin/JVM module with an `integrationTest` task:

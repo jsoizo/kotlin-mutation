@@ -19,6 +19,7 @@ internal fun TargetResult.consoleLines(target: String, output: File): List<Strin
         is TargetOutcome.ManifestUnavailable -> describe(target, output)
         is TargetResult.ManifestLoaded ->
             describeBaseline(target, output) +
+                describeSuppressed(target) +
                 mutants.map { (_, mutation, outcome) ->
                     "$target ${mutation.file}:${mutation.line}:${mutation.column} ${outcome.status}"
                 }
@@ -27,12 +28,19 @@ internal fun TargetResult.consoleLines(target: String, output: File): List<Strin
 internal fun TargetPlan.consoleLines(target: String, logs: File): List<String> =
     when (this) {
         is TargetOutcome.ManifestUnavailable -> describe(target, logs)
-        is TargetPlan.BaselineFailed -> describeBaseline(target, logs)
+        is TargetPlan.BaselineFailed -> describeBaseline(target, logs) + describeSuppressed(target)
         is TargetPlan.Executable -> describe(target)
     }
 
 private fun TargetOutcome.ManifestUnavailable.describe(target: String, logs: File): List<String> =
     listOf(headline(target)) + buildErrors + "Build log: ${logs.resolve(log)}"
+
+private fun TargetOutcome.ManifestLoaded.describeSuppressed(target: String): List<String> =
+    when (suppressedCount) {
+        0 -> emptyList()
+        1 -> listOf("$target: 1 mutant suppressed by comments")
+        else -> listOf("$target: $suppressedCount mutants suppressed by comments")
+    }
 
 private fun TargetOutcome.ManifestLoaded.describeBaseline(target: String, logs: File): List<String> {
     val baseline = baseline
@@ -64,6 +72,7 @@ internal fun TargetPlan.Executable.describe(name: String): List<String> {
     val shareWidth = rows.maxOfOrNull { (_, share) -> share.length } ?: 0
     return listOf("$name: $total $mutantLabel to run, $noCoverageCount not reached by the baseline") +
         rows.map { (count, share, file) -> "  ${count.padStart(countWidth)} ${share.padStart(shareWidth)}  $file" } +
+        describeSuppressed(name) +
         describeSlowestTests(name, testTimes)
 }
 

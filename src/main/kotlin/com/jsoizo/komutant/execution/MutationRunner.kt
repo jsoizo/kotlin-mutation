@@ -111,6 +111,7 @@ internal class MutationRunner(
             mutants,
             manifest.skippedSources,
             manifest.unmatchedIncludes,
+            plan.suppressedCount,
             finalBaseline,
         )
     }

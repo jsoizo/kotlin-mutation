@@ -52,6 +52,7 @@ internal object MutationPlan {
                     log = "$LOG_DIRECTORY/${baseline.log}",
                     mutantsByFile = mutantsByFile(),
                     noCoverageCount = noCoverageCount,
+                    suppressedCount = suppressedCount,
                     testTimes = testTimes.slowestFirst(),
                 )
         }
@@ -75,6 +76,7 @@ internal sealed interface PlanTarget {
         val baseline: ReportBaseline,
         val mutantsByFile: Map<String, Int>,
         val noCoverageCount: Int,
+        val suppressedCount: Int = 0,
         val testTimes: List<TestTime>,
     ) : PlanTarget {
         constructor(
@@ -82,8 +84,9 @@ internal sealed interface PlanTarget {
             log: String,
             mutantsByFile: Map<String, Int>,
             noCoverageCount: Int,
+            suppressedCount: Int,
             testTimes: List<TestTime>,
-        ) : this(baseline.toReport(log), mutantsByFile, noCoverageCount, testTimes)
+        ) : this(baseline.toReport(log), mutantsByFile, noCoverageCount, suppressedCount, testTimes)
     }
 
     @Serializable

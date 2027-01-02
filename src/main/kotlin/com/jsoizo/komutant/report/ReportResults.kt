@@ -59,6 +59,7 @@ internal sealed interface ReportTarget {
         override val mutants: List<ReportMutant>,
         val finalBaseline: ReportBaseline? = null,
         val skippedSources: List<String> = emptyList(),
+        val suppressedCount: Int = 0,
     ) : ReportTarget
 
     @Serializable
@@ -124,6 +125,7 @@ internal fun TargetResult.toReport(): ReportTarget =
                 mutants = mutants.map { it.toReport() },
                 finalBaseline = finalBaseline?.toReport(),
                 skippedSources = skippedSources,
+                suppressedCount = suppressedCount,
             )
     }
 

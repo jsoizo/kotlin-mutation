@@ -42,8 +42,17 @@ class MutationReportTest {
         mutants: List<MutantResult>,
         skippedSources: List<String> = emptyList(),
         unmatchedIncludes: List<String> = emptyList(),
+        suppressedCount: Int = 0,
         finalBaseline: BaselineResult? = null,
-    ) = TargetResult.ManifestLoaded(baseline, mutants, skippedSources, unmatchedIncludes, finalBaseline)
+    ) =
+        TargetResult.ManifestLoaded(
+            baseline,
+            mutants,
+            skippedSources,
+            unmatchedIncludes,
+            suppressedCount,
+            finalBaseline,
+        )
 
     @Test
     fun writesReportWithOptionalJsonFieldsAndRowsGroupedByMutation() {
@@ -481,19 +490,31 @@ class MutationReportTest {
     }
 
     @Test
+    fun printsTheNumberOfSuppressedMutants() {
+        val baseline = BaselineResult.Passed("jvm/baseline.log", tests, emptySet())
+        fun lines(suppressedCount: Int) =
+            manifestLoaded(baseline, emptyList(), suppressedCount = suppressedCount).consoleLines("jvm", directory)
+
+        assertEquals(listOf("jvm baseline: PASSED"), lines(0))
+        assertEquals(listOf("jvm baseline: PASSED", "jvm: 1 mutant suppressed by comments"), lines(1))
+        assertEquals(listOf("jvm baseline: PASSED", "jvm: 2 mutants suppressed by comments"), lines(2))
+    }
+
+    @Test
     fun describesAPlanByFile() {
         fun mutations(file: String, count: Int) =
             List(count) { Mutation(file, it + 1, 1, it + 1, 6, MutatorName.EqualityOperator, "a < b", "a <= b") }
         fun plan(
             covered: List<Mutation>,
             uncovered: List<Mutation> = emptyList(),
+            suppressed: List<Mutation> = emptyList(),
             testTimes: List<TestTime> = emptyList(),
         ): List<String> {
             val baseline =
                 BaselineResult.Passed("baseline.log", tests, covered.indices.map { it + 1 }.toSet(), testTimes)
             val entries = (covered + uncovered).mapIndexed { index, mutation -> ManifestEntry(index + 1, mutation) }
             return TargetPlan.Executable(
-                    MutationManifest(entries, skippedSources = emptyList()),
+                    MutationManifest(entries, skippedSources = emptyList(), suppressedMutations = suppressed),
                     baseline,
                     Duration.ZERO,
                     changedLines = null,
@@ -516,8 +537,13 @@ class MutationReportTest {
             ),
         )
         assertEquals(
-            listOf("jvm: 1 mutant to run, 0 not reached by the baseline", "  1 (100%)  Price.kt", unavailable),
-            plan(mutations("Price.kt", 1)),
+            listOf(
+                "jvm: 1 mutant to run, 0 not reached by the baseline",
+                "  1 (100%)  Price.kt",
+                "jvm: 2 mutants suppressed by comments",
+                unavailable,
+            ),
+            plan(mutations("Price.kt", 1), suppressed = mutations("Price.kt", 2)),
         )
         assertEquals(
             listOf("jvm: 0 mutants to run, 2 not reached by the baseline", unavailable),

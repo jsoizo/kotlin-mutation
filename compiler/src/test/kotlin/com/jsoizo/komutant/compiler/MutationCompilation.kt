@@ -33,6 +33,7 @@ internal class CompiledProgram(
     val skippedSources: List<String>,
     val unmatchedIncludes: List<String>,
     val skippedMutations: List<String>,
+    val suppressedMutations: List<String>,
     val classes: File,
 ) {
     fun run(mutationId: Int?): ProgramRun {
@@ -133,6 +134,12 @@ internal fun compile(
                 .orEmpty()
                 .map { it.jsonObject }
                 .map { "${it.text("file")}:${it.text("line")}:${it.text("column")}" },
+        suppressedMutations =
+            content["suppressedMutations"]
+                ?.jsonArray
+                .orEmpty()
+                .map { it.jsonObject }
+                .map { "${it.text("file")}:${it.text("line")} ${it.text("replacement")}" },
         classes = classes,
     )
 }
@@ -203,6 +210,7 @@ internal constructor(
                 configuration.getNotNull(sourceRootPath),
                 configuration.getNotNull(buildRootPath),
                 finders ?: configuration.getNotNull(selectedOperators).map { it.finder },
+                configuration.compilerMessages,
                 skipsRequiredCode,
             )
         previousPlugin?.let { IrGenerationExtension.registerExtension(it) }

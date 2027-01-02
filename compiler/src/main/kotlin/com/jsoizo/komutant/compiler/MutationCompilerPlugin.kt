@@ -7,11 +7,13 @@ import com.jsoizo.komutant.contract.COMPILER_PLUGIN_ID
 import com.jsoizo.komutant.contract.CompilerOption
 import java.io.File
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
+import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.compiler.plugin.AbstractCliOption
 import org.jetbrains.kotlin.compiler.plugin.CliOption
 import org.jetbrains.kotlin.compiler.plugin.CliOptionProcessingException
 import org.jetbrains.kotlin.compiler.plugin.CommandLineProcessor
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
+import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 
@@ -25,6 +27,10 @@ internal val excludedCallPatterns = CompilerConfigurationKey.create<List<String>
 internal val includedFilePatterns = CompilerConfigurationKey.create<List<String>>("Komutant included files")
 internal val excludedFilePatterns = CompilerConfigurationKey.create<List<String>>("Komutant excluded files")
 internal val testScopeEnabled = CompilerConfigurationKey.create<Boolean>("Komutant test scope")
+
+internal val CompilerConfiguration.compilerMessages: MessageCollector
+    // Kotlin 2.4 and later require an opt-in to an annotation that does not exist in Kotlin 2.3
+    @Suppress("OPT_IN_USAGE_ERROR") get() = getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)
 
 class MutationCommandLineProcessor : CommandLineProcessor {
     private val options =
@@ -80,6 +86,7 @@ class MutationCompilerPluginRegistrar : CompilerPluginRegistrar() {
                 configuration.getNotNull(sourceRootPath),
                 configuration.getNotNull(buildRootPath),
                 (operators - configuration.getList(excludedOperators).toSet()).map { it.finder },
+                configuration.compilerMessages,
                 excludedCalls = configuration.getList(excludedCallPatterns),
                 sourceFilter =
                     SourceFilter(
